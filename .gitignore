@@ -1,0 +1,42 @@
+# Private thesis brain vault (tracked ONLY on private `thesis-brain` branch, never on public `main`)
+/thesis_brain/
+/archive/
+
+# IDE & OS metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Virtual environments
+.venv/
+.venv-ocr/
+experiments/.venv*/
+
+# Python & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# External / raw / generated media & transient runtime logs
+data/raw/
+data/playback/
+data/thumbs/
+data/.cache/
+data/demo_smoke/
+data/public_vn/
+labels/dev.jsonl
+labels/test.jsonl
+labels/relabel_48h.jsonl
+runs/
+index/*/*.db-wal
+index/*/*.db-shm
+index/*/.placeholder_thumb.jpg
+index/.tmp*/
+*.tmp
+*.part
+*.log

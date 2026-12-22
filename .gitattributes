@@ -1,0 +1,21 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary index & asset formats
+*.npy binary
+*.db binary
+*.sqlite binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.mp4 binary
+*.pdf binary
+*.xlsx binary
+*.zip binary
+
+# Linguist overrides for accurate repository language breakdown
+sir/static/*.html linguist-documentation=false
+benchmarks/** linguist-generated=true
+index/** linguist-generated=true

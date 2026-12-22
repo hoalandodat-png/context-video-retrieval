@@ -1,0 +1,27 @@
+Scene Intelligence Retrieval (SIR) — Thông báo Bản quyền Phần mềm Mã nguồn mở (NOTICE)
+======================================================================================
+
+Gói ứng dụng chính `sir/` được phân phối theo giấy phép Apache License 2.0 và chỉ tích hợp
+các thư viện / trọng số mô hình có giấy phép mở tương thích thương mại & học thuật:
+
+1. Google SigLIP 2 (`google/siglip2-base-patch16-224`) & Hugging Face Transformers
+   - Giấy phép: Apache License 2.0 (Copyright Google LLC / Hugging Face Inc.)
+2. VinAI PhoWhisper (`vinai/PhoWhisper-small`)
+   - Giấy phép: BSD 3-Clause License (Copyright VinAI Research)
+3. OpenAI Whisper (`openai/whisper-small` — phương án dự phòng không khóa cổng) & Silero-VAD (`snakers4/silero-vad`)
+   - Giấy phép: MIT License (Copyright OpenAI / Silero Team)
+4. PaddleOCR (`PP-OCRv5`) & VietOCR (`pbcquoc/vietocr`)
+   - Giấy phép: Apache License 2.0 (Copyright PaddlePaddle Authors / Pham Bao Quoc)
+5. Vietnamese Document Embedding (`dangvantuan/vietnamese-document-embedding`)
+   - Giấy phép: Apache License 2.0
+6. PySceneDetect (`Breakthrough/PySceneDetect`) & NumPy
+   - Giấy phép: BSD 3-Clause License (Copyright Brandon Castellano / NumPy Developers)
+7. FastAPI, Starlette, Pydantic v2, Uvicorn & Pillow
+   - Giấy phép: MIT / BSD-3-Clause / HPND Permissive License
+
+8. Claví vi-VN v3 (ai4irl/clavi-accent-restoration)
+   - Giấy phép Apache License 2.0. Trọng số tải riêng từ https://huggingface.co/ai4irl/clavi-accent-restoration
+
+Lưu ý cách ly giấy phép Copyleft:
+Mọi kịch bản đối chứng nghiên cứu sử dụng `VinAI_Translate` (GNU AGPL-3.0) hoặc `ViCLIP-OT` (GNU GPL-3.0)
+đều được cách ly hoàn toàn trong thư mục `experiments/` và KHÔNG được nhập hay đóng gói vào `sir/`.
