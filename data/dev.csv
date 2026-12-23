@@ -1,0 +1,11 @@
+vid,rel_path,duration_ms,source_group,split,rights,sha256
+V01,playback/V01.mp4,210000,SG_BANHOC_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V02,playback/V02.mp4,210000,SG_BANHOC_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V07,playback/V07.mp4,210000,SG_BEP_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V08,playback/V08.mp4,210000,SG_BEP_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V13,playback/V13.mp4,210000,SG_DONGGOI_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V14,playback/V14.mp4,210000,SG_DONGGOI_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V19,playback/V19.mp4,210000,SG_LAMVIEC_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V20,playback/V20.mp4,210000,SG_LAMVIEC_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V25,playback/V25.mp4,210000,SG_SAPXEP_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,
+V26,playback/V26.mp4,210000,SG_SAPXEP_DEV_01,dev,Tu quay chinh chu - phep dung nghien cuu,

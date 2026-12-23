@@ -1,0 +1,23 @@
+[
+  {
+    "channel": "image",
+    "query": "mở sổ xanh trên bàn học",
+    "expected_vid": "V01",
+    "min_start_ms": 30000,
+    "max_end_ms": 42000
+  },
+  {
+    "channel": "asr",
+    "query": "buổi ôn tập bắt đầu lúc tám giờ",
+    "expected_vid": "V01",
+    "min_start_ms": 10000,
+    "max_end_ms": 26000
+  },
+  {
+    "channel": "ocr",
+    "query": "LỊCH ÔN TẬP",
+    "expected_vid": "V01",
+    "min_start_ms": 12000,
+    "max_end_ms": 24000
+  }
+]
