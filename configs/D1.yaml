@@ -1,0 +1,26 @@
+config_id: D1
+description: "Cấu hình hoàn chỉnh nghiệm thu: CAIR + Hybrid ASR + DANTE k >= 2 + Chỉnh biên kẹp cảnh + Từ chối 2 tầng"
+enable_image: true
+enable_asr: true
+enable_ocr: true
+enable_hybrid_asr: true
+alpha_image: 2.0
+alpha_asr: 1.0
+alpha_ocr: 1.0
+alpha_asr_sem: 0.65
+adaptive_query_weights: true
+restore_diacritics: true
+plateau_neighbor_boost: 0.12
+enable_temporal_dp: true
+max_event_gap_ms: 30000
+gap_penalty_lambda: 0.012
+enable_boundary_refine: true
+group_visual_shots: true
+clamp_shot_boundaries: true
+boundary_cosine_ratio: 0.82
+enable_rejection: true
+require_number_match: true
+min_lexical_coverage: 0.34
+min_image_cosine: 0.11
+min_rrf_score: 0.012
+min_peak_to_median_margin: 0.0025

@@ -1,0 +1,9 @@
+config_id: B2
+description: "Bỏ hẳn kênh Hình ảnh (chỉ chạy ASR + OCR)"
+enable_image: false
+enable_asr: true
+enable_ocr: true
+enable_hybrid_asr: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

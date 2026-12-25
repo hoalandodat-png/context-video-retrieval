@@ -1,0 +1,10 @@
+config_id: A2
+description: "Mốc đơn kênh Lời nói (SQLite FTS5 BM25 + vành đai ±4s)"
+enable_image: false
+enable_asr: true
+enable_ocr: false
+enable_hybrid_asr: false
+adaptive_query_weights: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

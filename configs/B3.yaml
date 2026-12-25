@@ -1,0 +1,9 @@
+config_id: B3
+description: "Bỏ hẳn kênh Lời nói (chỉ chạy Hình ảnh + OCR)"
+enable_image: true
+enable_asr: false
+enable_ocr: true
+enable_hybrid_asr: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

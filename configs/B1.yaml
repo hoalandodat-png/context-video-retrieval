@@ -1,0 +1,14 @@
+config_id: B1
+description: "Hợp nhất 3 kênh RRF cơ sở (trọng số đều 1:1:1, gỡ trùng tIoU > 0.7)"
+enable_image: true
+enable_asr: true
+enable_ocr: true
+enable_hybrid_asr: false
+alpha_image: 1.0
+alpha_asr: 1.0
+alpha_ocr: 1.0
+adaptive_query_weights: false
+plateau_neighbor_boost: 0.0
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

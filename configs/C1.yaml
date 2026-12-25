@@ -1,0 +1,18 @@
+config_id: C1
+description: "Hợp nhất thích ứng CAIR + Hybrid ASR + Quy hoạch động DANTE chuỗi k >= 2 sự kiện (bao đóng)"
+enable_image: true
+enable_asr: true
+enable_ocr: true
+enable_hybrid_asr: true
+alpha_image: 2.0
+alpha_asr: 1.0
+alpha_ocr: 1.0
+alpha_asr_sem: 0.65
+adaptive_query_weights: true
+restore_diacritics: true
+plateau_neighbor_boost: 0.12
+enable_temporal_dp: true
+max_event_gap_ms: 30000
+gap_penalty_lambda: 0.012
+enable_boundary_refine: false
+enable_rejection: false

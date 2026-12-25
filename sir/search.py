@@ -1,0 +1,1389 @@
+"""Truy xuất đoạn video đa phương thức theo cửa sổ thời gian (`sir.search`).
+
+Luồng xử lý:
+1. Tách truy vấn đơn hoặc chuỗi `k >= 2` sự kiện có thứ tự thời gian; khôi phục dấu nếu truy vấn không dấu.
+2. Tính điểm trên từng kênh: tích vô hướng `mmap` khung hình (`SigLIP 2`), BM25 FTS5 trên lời nói/chữ
+   kèm vùng đệm ngữ cảnh `±4s`, và nhúng ngữ nghĩa câu thoại (`text_vectors.f32.npy`).
+3. Hợp nhất hạng RRF có trọng số theo dấu hiệu câu hỏi và điểm lân cận `±1` bước cửa sổ.
+4. Kết hợp chuỗi sự kiện bằng quy hoạch động tuyến tính `O(k·T)` và cắt biên theo cảnh `PySceneDetect`.
+5. Khử trùng `tIoU > 0.7` trong cùng video và xét ngưỡng từ chối truy vấn không có đáp án (`ABSTAIN`).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import json
+import sqlite3
+import statistics
+import time
+from typing import Any
+
+import numpy as np
+
+from sir.contracts import (
+    ABCompareRequest,
+    ABCompareResponse,
+    ChannelVote,
+    DiagnosticReason,
+    EvidenceItem,
+    ExperimentConfig,
+    FilmstripFrame,
+    RefineRequest,
+    SandboxOverrides,
+    SearchHit,
+    SearchResponse,
+    SimilarFrameHit,
+    StageTimings,
+)
+from sir.diacritics import restore_clauses
+from sir.encoders import QueryEncoderProtocol, TextSemanticEncoderProtocol, l2_normalize_rows
+from sir.storage import IndexStore, WindowSpec
+from sir.visual_scenes import CaptionSpans, VisualScene, visual_scenes
+from sir.vietnamese import (
+    build_fts5_or_query,
+    extract_content_syllables,
+    extract_number_or_code_tokens,
+    fold_vietnamese_ascii,
+    infer_query_context_weights,
+    parse_ordered_clauses,
+    semantic_query_text,
+)
+
+
+def compute_tiou(s1: int, e1: int, s2: int, e2: int) -> float:
+    """Tính độ trùng khớp thời gian `tIoU` trên hai khoảng nửa mở `[s1, e1)` và `[s2, e2)`."""
+    if e1 <= s1 or e2 <= s2:
+        return 0.0
+    inter = max(0, min(e1, e2) - max(s1, s2))
+    if inter == 0:
+        return 0.0
+    union = (e1 - s1) + (e2 - s2) - inter
+    return float(inter / union) if union > 0 else 0.0
+
+
+def apply_sandbox_overrides(
+    base_cfg: ExperimentConfig, overrides: SandboxOverrides | None
+) -> ExperimentConfig:
+    """Tạo bản sao cấu hình có ghi đè tham số thử nghiệm nóng mà không sửa tệp YAML gốc."""
+    if overrides is None:
+        return base_cfg
+    patch = {k: v for k, v in overrides.model_dump().items() if v is not None}
+    if not patch:
+        return base_cfg
+    patch["config_id"] = f"{base_cfg.config_id}*"
+    return base_cfg.model_copy(update=patch)
+
+
+def _compact_display_evidences(evs: list[EvidenceItem], max_items: int = 6) -> list[EvidenceItem]:
+    """Gộp thẻ `ASR` (BM25) và `ASR_SEM` (ngữ nghĩa) trùng cùng một đoạn thoại `(at_ms, end_ms)`
+    thành `ASR+SEM` để thẻ kết quả trên UI không in lặp 2 lần cùng một đoạn văn dài.
+    """
+    merged: list[EvidenceItem] = []
+    speech_idx_by_span: dict[tuple[int, int | None, bool], int] = {}
+
+    for ev in evs:
+        if ev.kind in ("ASR", "ASR_SEM"):
+            span_key = (ev.at_ms, ev.end_ms, ev.in_halo)
+            if span_key in speech_idx_by_span:
+                idx = speech_idx_by_span[span_key]
+                prev = merged[idx]
+                if prev.kind != ev.kind:
+                    merged[idx] = EvidenceItem(
+                        kind="ASR+SEM",
+                        at_ms=prev.at_ms,
+                        end_ms=prev.end_ms,
+                        raw_score=round(max(prev.raw_score, ev.raw_score), 4),
+                        snippet=prev.snippet or ev.snippet,
+                        in_halo=prev.in_halo,
+                    )
+                continue
+            speech_idx_by_span[span_key] = len(merged)
+        merged.append(ev)
+    return merged[:max_items]
+
+
+@dataclass
+class WindowCandidate:
+    win: WindowSpec
+    rrf_score: float = 0.0
+    raw_salience: float = 0.0
+    anchor_ms: int = 0
+    anchor_frame_id: int | None = None
+    best_image_cos: float = -1.0
+    best_lexical_cov: float = 0.0
+    # Chỉ ghim mốc khi chính cụm chữ/lời nằm trong cửa sổ, không dùng bằng chứng ở vành đai.
+    text_anchor: EvidenceItem | None = None
+    scene: VisualScene | None = None
+    anchor_strength: float = 0.0
+    semantic_salience: float = 0.0
+    evidences: list[EvidenceItem] = field(default_factory=list)
+    votes: list[ChannelVote] = field(default_factory=list)
+
+
+@dataclass
+class _RawHitCandidate:
+    vid: str
+    start_ms: int
+    end_ms: int
+    score: float
+    anchors_ms: list[int]
+    anchor_frame_id: int | None
+    best_image_cos: float
+    best_lexical_cov: float
+    passes_channel_floor: bool
+    evidences: list[EvidenceItem]
+    votes: list[ChannelVote] = field(default_factory=list)
+
+
+def _cand_passes_channel_floor(cand: WindowCandidate, cfg: ExperimentConfig) -> bool:
+    if cfg.enable_image and cand.best_image_cos >= cfg.min_image_cosine:
+        return True
+    if (cfg.enable_asr or cfg.enable_ocr) and cand.best_lexical_cov >= cfg.min_lexical_coverage:
+        return True
+    if cfg.enable_asr and cfg.enable_hybrid_asr and cand.semantic_salience >= 0.55:
+        return True
+    return False
+
+
+@dataclass
+class _LexicalMatch:
+    vid: str
+    start_ms: int
+    end_ms: int
+    score: float
+    tokens: set[str]
+    lines: list[str]
+    bbox: list[float] | None
+
+
+def _lexical_matches(rows: list[sqlite3.Row], combine_boxes: bool) -> list[_LexicalMatch]:
+    """Gộp các hộp OCR khớp trên cùng khung. Không cộng dồn BM25 khi chữ bị lặp."""
+    matches: dict[tuple, _LexicalMatch] = {}
+    for row in rows:
+        key = (row["vid"], row["start_ms"], row["end_ms"]) if combine_boxes else (row["id"],)
+        score = max(1e-6, float(row["bm25_pos"])) / max(1, row["window_coverage"])
+        match = matches.get(key)
+        if match is None:
+            match = _LexicalMatch(
+                row["vid"], row["start_ms"], row["end_ms"], score, set(), [],
+                json.loads(row["bbox_json"]) if row["bbox_json"] else None,
+            )
+            matches[key] = match
+        else:
+            # Một hộp bao đơn lẻ không còn mô tả toàn bộ phần chữ hiển thị.
+            match.bbox = None
+            match.score = max(match.score, score)
+        match.tokens.update(row["tokens_ascii"].split())
+        if row["raw_text"] not in match.lines:
+            match.lines.append(row["raw_text"])
+    return list(matches.values())
+
+
+def _build_filmstrip(
+    store: IndexStore, vid: str, anchor_ms: int, halo_ms: int = 4000
+) -> tuple[str, int | None, list[FilmstripFrame]]:
+    """Tạo dải phim ngữ cảnh Trước (`-4s`) - Neo chính - Sau (`+4s`) tốn 0 MB VRAM."""
+    frames = store.frames_by_vid.get(vid, [])
+    if not frames:
+        return "", None, []
+
+    def _nearest(target_ms: int) -> tuple[int, int, str]:
+        return min(frames, key=lambda f: abs(f[1] - target_ms))
+
+    anchor_f = _nearest(anchor_ms)
+    before_f = _nearest(max(0, anchor_ms - max(1000, halo_ms)))
+    after_f = _nearest(min(store.videos[vid].duration_ms, anchor_ms + max(1000, halo_ms)))
+
+    def _thumb_url(rel: str) -> str:
+        clean = rel.lstrip("/")
+        return f"/thumb/{store.version}/{clean}"
+
+    strip: list[FilmstripFrame] = []
+    if before_f[0] != anchor_f[0]:
+        strip.append(
+            FilmstripFrame(
+                frame_id=before_f[0],
+                pts_ms=before_f[1],
+                role="before",
+                thumb=_thumb_url(before_f[2]),
+            )
+        )
+    strip.append(
+        FilmstripFrame(
+            frame_id=anchor_f[0],
+            pts_ms=anchor_f[1],
+            role="anchor",
+            thumb=_thumb_url(anchor_f[2]),
+        )
+    )
+    if after_f[0] != anchor_f[0]:
+        strip.append(
+            FilmstripFrame(
+                frame_id=after_f[0],
+                pts_ms=after_f[1],
+                role="after",
+                thumb=_thumb_url(after_f[2]),
+            )
+        )
+    return _thumb_url(anchor_f[2]), anchor_f[0], strip
+
+
+def _score_clause_windows(
+    store: IndexStore,
+    clause: str,
+    cfg: ExperimentConfig,
+    image_encoder: QueryEncoderProtocol | None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+    override_qvec: np.ndarray | None = None,
+    restrict_vids: set[str] | None = None,
+    timings_acc: list[float] | None = None,  # [image_ms, fts5_ms, hybrid_ms]
+    encoder_clause: str | None = None,
+    adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
+    caption_spans: dict[str, CaptionSpans] | None = None,
+) -> tuple[dict[int, WindowCandidate], dict[int, float], dict[str, float]]:
+    """Chấm điểm độc lập 1 vế truy vấn trên tất cả kênh đang bật và gộp RRF kèm giải phẫu phiếu."""
+    win_lookup: dict[int, WindowSpec] = {
+        w.win_id: w for w in store.windows if (not restrict_vids or w.vid in restrict_vids)
+    }
+    candidates: dict[int, WindowCandidate] = {}
+    frame_cos_map: dict[int, float] = {}
+
+    def _ensure_cand(w: WindowSpec) -> WindowCandidate:
+        cand = candidates.get(w.win_id)
+        if cand is None:
+            cand = WindowCandidate(
+                win=w,
+                anchor_ms=(w.start_ms + w.end_ms) // 2,
+            )
+            candidates[w.win_id] = cand
+        return cand
+
+    if cfg.adaptive_query_weights:
+        prof = infer_query_context_weights(
+            encoder_clause or clause,
+            base_image=cfg.alpha_image,
+            base_asr=cfg.alpha_asr,
+            base_ocr=cfg.alpha_ocr,
+        )
+        alpha_img, alpha_asr, alpha_ocr = prof.alpha_image, prof.alpha_asr, prof.alpha_ocr
+    else:
+        alpha_img, alpha_asr, alpha_ocr = cfg.alpha_image, cfg.alpha_asr, cfg.alpha_ocr
+
+    eff_weights = {
+        "image": round(alpha_img if cfg.enable_image else 0.0, 3),
+        "asr": round(alpha_asr if cfg.enable_asr else 0.0, 3),
+        "ocr": round(alpha_ocr if cfg.enable_ocr else 0.0, 3),
+        "asr_sem": round(cfg.alpha_asr_sem if (cfg.enable_asr and cfg.enable_hybrid_asr) else 0.0, 3),
+    }
+
+    content_ascii = [fold_vietnamese_ascii(t) for t in extract_content_syllables(clause)]
+    content_set = set(content_ascii)
+    bigrams = {f"{a}_{b}" for a, b in zip(content_ascii, content_ascii[1:])}
+    query_terms = content_set | bigrams
+
+    # Kênh hình ảnh (SigLIP 2 mmap dot product)
+    t_img0 = time.perf_counter()
+    if cfg.enable_image and store.vectors.shape[0] > 0:
+        if override_qvec is not None:
+            qvec = l2_normalize_rows(override_qvec)
+        else:
+            if image_encoder is None:
+                raise RuntimeError("Cấu hình bật nhánh ảnh nhưng chưa gắn image_encoder")
+            qvec = l2_normalize_rows(image_encoder.encode_query(encoder_clause or clause))
+        if adjust_vector is not None:
+            qvec = adjust_vector(qvec)
+        sims = np.asarray(store.vectors @ qvec, dtype=np.float32)
+
+        img_win_scores: list[tuple[float, int, int, int]] = []
+        for vid, w_list in store.windows_by_vid.items():
+            if restrict_vids and vid not in restrict_vids:
+                continue
+            v_frames = store.frames_by_vid.get(vid, [])
+            for fid, _, _ in v_frames:
+                frame_cos_map[fid] = float(sims[fid])
+            for w in w_list:
+                in_win = [
+                    (float(sims[fid]), fid, pts)
+                    for (fid, pts, _) in v_frames
+                    if w.start_ms <= pts < w.end_ms
+                ]
+                if not in_win and v_frames:
+                    mid = (w.start_ms + w.end_ms) // 2
+                    fid, pts, _ = min(v_frames, key=lambda x: abs(x[1] - mid))
+                    in_win = [(float(sims[fid]), fid, pts)]
+                if in_win:
+                    best_cos, best_fid, best_pts = max(in_win, key=lambda x: (x[0], -x[2]))
+                    img_win_scores.append((best_cos, w.win_id, best_fid, best_pts))
+
+        if img_win_scores:
+            all_cos_vals = [x[0] for x in img_win_scores]
+            img_med = float(statistics.median(all_cos_vals))
+            img_max = max(all_cos_vals)
+            cos_span = img_max - img_med
+
+            img_win_scores.sort(key=lambda x: (-x[0], x[1]))
+            # Hai cửa sổ có cùng đỉnh ảnh phải có cùng hạng để DP phân xử bằng khoảng cách.
+            for position, (best_cos, win_id, best_fid, best_pts) in enumerate(
+                img_win_scores[: cfg.top_windows_per_channel], start=1
+            ):
+                if not cfg.adaptive_query_weights or position == 1 or best_cos != img_win_scores[position - 2][0]:
+                    rank_idx = position
+                if cos_span > 1e-5 and best_cos <= img_med:
+                    continue
+                rel_sal = (
+                    (best_cos - img_med) / cos_span
+                    if cos_span > 1e-5
+                    else (1.0 if best_cos > 0 else 0.0)
+                )
+                weight = alpha_img * rel_sal if cfg.adaptive_query_weights else alpha_img
+                if weight <= 0:
+                    continue
+                contrib = weight / (cfg.rrf_k + rank_idx)
+                cand = _ensure_cand(win_lookup[win_id])
+                cand.rrf_score += contrib
+                cand.raw_salience = max(cand.raw_salience, float(rel_sal))
+                cand.best_image_cos = max(cand.best_image_cos, best_cos)
+                cand.anchor_ms = best_pts
+                cand.anchor_frame_id = best_fid
+                cand.votes.append(
+                    ChannelVote(
+                        channel="image",
+                        rank=rank_idx,
+                        raw_score=round(best_cos, 4),
+                        alpha=round(weight, 3),
+                        rrf_score=round(contrib, 5),
+                    )
+                )
+                cand.evidences.append(
+                    EvidenceItem(
+                        kind="image",
+                        at_ms=best_pts,
+                        raw_score=round(best_cos, 4),
+                        snippet=clause,
+                    )
+                )
+    if timings_acc is not None:
+        timings_acc[0] += (time.perf_counter() - t_img0) * 1000.0
+
+    # Kênh lời nói (ASR) và chữ trên hình (OCR) qua FTS5 + vùng đệm ±4s
+    t_fts0 = time.perf_counter()
+    fts_expr = build_fts5_or_query(clause)
+    if fts_expr and (cfg.enable_asr or cfg.enable_ocr):
+        conn = store.connect_ro()
+        try:
+            for kind, alpha_ch in (("ASR", alpha_asr), ("OCR", alpha_ocr)):
+                if kind == "ASR" and not cfg.enable_asr:
+                    continue
+                if kind == "OCR" and not cfg.enable_ocr:
+                    continue
+
+                if alpha_ch <= 0:
+                    continue
+                rows = conn.execute(
+                    """
+                    SELECT e.id, e.vid, e.start_ms, e.end_ms, e.raw_text, e.tokens_ascii,
+                           e.bbox_json, e.window_coverage,
+                           -bm25(evidence_fts, 2.0, 1.0) AS bm25_pos
+                    FROM evidence_fts
+                    JOIN evidence e ON e.id = evidence_fts.rowid
+                    WHERE evidence_fts MATCH ? AND e.kind = ?
+                    ORDER BY bm25_pos DESC, e.id
+                    LIMIT 200
+                    """,
+                    (fts_expr, kind),
+                ).fetchall()
+
+                if kind == "OCR" and caption_spans is not None:
+                    for row in rows:
+                        for pair in bigrams.intersection(row["tokens_ascii"].split()):
+                            by_pair = caption_spans.setdefault(row["vid"], {})
+                            by_pair.setdefault(pair, []).append((row["start_ms"], row["end_ms"]))
+
+                win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float]] = {}
+                adaptive = cfg.adaptive_query_weights
+                for match in _lexical_matches(rows, combine_boxes=adaptive and kind == "OCR"):
+                    vid = match.vid
+                    if restrict_vids and vid not in restrict_vids:
+                        continue
+                    ev_s, ev_e = match.start_ms, match.end_ms
+                    terms = query_terms if adaptive else content_set
+                    lex_cov = len(terms & match.tokens) / max(1, len(terms))
+
+                    for w in store.windows_by_vid.get(vid, []):
+                        core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
+                        halo_overlap = (
+                            cfg.halo_ms > 0
+                            and not core_overlap
+                            and min(w.end_ms + cfg.halo_ms, ev_e)
+                            > max(w.start_ms - cfg.halo_ms, ev_s)
+                        )
+                        if not core_overlap and not halo_overlap:
+                            continue
+                        overlap = max(0, min(w.end_ms, ev_e) - max(w.start_ms, ev_s))
+                        portion = overlap / min(ev_e - ev_s, w.end_ms - w.start_ms)
+                        support = portion if core_overlap else cfg.halo_weight
+                        eff_score = match.score * (1.0 if core_overlap else cfg.halo_weight)
+                        if adaptive:
+                            eff_score = match.score * support * lex_cov
+                        if eff_score <= 0:
+                            continue
+                        prev = win_best.get(w.win_id)
+                        if prev is None or eff_score > prev[0]:
+                            win_best[w.win_id] = (eff_score, match, not core_overlap, lex_cov, support)
+
+                ranked_wins = sorted(win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
+                peak_eff = ranked_wins[0][1][0] if ranked_wins else 1.0
+                for rank_idx, (win_id, (eff_score, match, in_halo, lex_cov, support)) in enumerate(
+                    ranked_wins[: cfg.top_windows_per_channel], start=1
+                ):
+                    w = win_lookup[win_id]
+                    # RRF đơn thuần cho một âm tiết trùng tình cờ gần bằng cả câu khớp.
+                    # Nhánh thích ứng ưu tiên cụm khớp rõ và nằm trọn trong cửa sổ.
+                    weight = alpha_ch
+                    if adaptive:
+                        weight *= support * lex_cov * (1 + 2 * lex_cov)
+                    contrib = weight / (cfg.rrf_k + rank_idx)
+                    cand = _ensure_cand(w)
+                    cand.rrf_score += contrib
+                    cand.raw_salience = max(
+                        cand.raw_salience,
+                        float((eff_score / max(1e-6, peak_eff)) * max(0.2, lex_cov)),
+                    )
+                    cand.best_lexical_cov = max(cand.best_lexical_cov, lex_cov)
+                    snippet = " · ".join(match.lines)
+                    ev_s, ev_e = match.start_ms, match.end_ms
+                    ev = EvidenceItem(
+                        kind=kind, at_ms=ev_s, end_ms=ev_e, raw_score=round(eff_score, 4),
+                        snippet=snippet, bbox=match.bbox, in_halo=in_halo,
+                    )
+                    if not in_halo:
+                        midpoint = (ev_s + ev_e) // 2
+                        if cand.best_image_cos < 0:
+                            cand.anchor_ms = max(w.start_ms, min(w.end_ms - 1, midpoint))
+                        if (
+                            adaptive and lex_cov >= 0.5 and len(content_set & match.tokens) >= 3
+                            and bigrams & match.tokens and w.start_ms <= midpoint < w.end_ms
+                            and weight > cand.anchor_strength
+                        ):
+                            cand.text_anchor = ev
+                            cand.anchor_strength = weight
+                    cand.votes.append(
+                        ChannelVote(
+                            channel=kind,
+                            rank=rank_idx,
+                            raw_score=round(eff_score, 4),
+                            alpha=round(weight, 3),
+                            rrf_score=round(contrib, 5),
+                            in_halo=in_halo,
+                        )
+                    )
+                    cand.evidences.append(ev)
+        finally:
+            conn.close()
+    if timings_acc is not None:
+        timings_acc[1] += (time.perf_counter() - t_fts0) * 1000.0
+
+    # Nhánh ngữ nghĩa câu thoại (`text_vectors.f32.npy`) cho câu hỏi diễn đạt lại
+    t_sem0 = time.perf_counter()
+    if (
+        cfg.enable_asr
+        and cfg.enable_hybrid_asr
+        and cfg.alpha_asr_sem > 0
+        and store.text_vectors is not None
+        and store.text_evidence_ids is not None
+        and store.text_vectors.shape[0] > 0
+        and text_encoder is not None
+    ):
+        tq = l2_normalize_rows(text_encoder.encode_texts([encoder_clause or clause])[0])
+        tsims = np.asarray(store.text_vectors @ tq, dtype=np.float32)
+        # Đo độ nổi bật tương đối thay vì coi cosine ngữ nghĩa là độ phủ từ khoá.
+        sem_med = float(np.median(tsims))
+        sem_span = float(tsims.max()) - sem_med
+        top_idx = np.argsort(-tsims)[: min(80, tsims.shape[0])]
+        id_to_sim = {int(store.text_evidence_ids[i]): float(tsims[i]) for i in top_idx}
+
+        conn = store.connect_ro()
+        try:
+            placeholders = ",".join("?" for _ in id_to_sim)
+            rows = conn.execute(
+                f"SELECT id, vid, start_ms, end_ms, raw_text, window_coverage FROM evidence WHERE id IN ({placeholders})",
+                list(id_to_sim.keys()),
+            ).fetchall()
+            sem_win_best: dict[int, tuple[float, Any, bool]] = {}
+            for row in rows:
+                vid = row["vid"]
+                if restrict_vids and vid not in restrict_vids:
+                    continue
+                sim_val = id_to_sim[int(row["id"])]
+                if sim_val <= 0.05:
+                    continue
+                ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
+                cov_norm = max(1, int(row["window_coverage"]))
+                if cfg.adaptive_query_weights and sem_span > 1e-5:
+                    sim_val = max(0.0, (sim_val - sem_med) / sem_span)
+                    if sim_val <= 0:
+                        continue
+                adj_sim = sim_val / (1.0 + 0.15 * (cov_norm - 1))
+                for w in store.windows_by_vid.get(vid, []):
+                    core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
+                    halo_overlap = (
+                        cfg.halo_ms > 0
+                        and not core_overlap
+                        and min(w.end_ms + cfg.halo_ms, ev_e) > max(w.start_ms - cfg.halo_ms, ev_s)
+                    )
+                    if not core_overlap and not halo_overlap:
+                        continue
+                    eff = adj_sim * (1.0 if core_overlap else cfg.halo_weight)
+                    prev = sem_win_best.get(w.win_id)
+                    if prev is None or eff > prev[0]:
+                        sem_win_best[w.win_id] = (eff, row, not core_overlap)
+
+            ranked_sem = sorted(sem_win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
+            for rank_idx, (win_id, (eff, row, in_halo)) in enumerate(
+                ranked_sem[: cfg.top_windows_per_channel], start=1
+            ):
+                w = win_lookup[win_id]
+                weight = cfg.alpha_asr_sem * (eff if cfg.adaptive_query_weights else 1.0)
+                contrib = weight / (cfg.rrf_k + rank_idx)
+                cand = _ensure_cand(w)
+                cand.rrf_score += contrib
+                cand.raw_salience = max(cand.raw_salience, float(min(1.0, max(0.0, eff))))
+                if not in_halo:
+                    cand.semantic_salience = max(cand.semantic_salience, eff)
+                ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
+                if not in_halo and cand.best_image_cos < 0:
+                    cand.anchor_ms = max(w.start_ms, min(w.end_ms - 1, (ev_s + ev_e) // 2))
+                cand.votes.append(
+                    ChannelVote(
+                        channel="ASR_SEM",
+                        rank=rank_idx,
+                        raw_score=round(eff, 4),
+                        alpha=round(weight, 3),
+                        rrf_score=round(contrib, 5),
+                        in_halo=in_halo,
+                    )
+                )
+                cand.evidences.append(
+                    EvidenceItem(
+                        kind="ASR_SEM",
+                        at_ms=ev_s,
+                        end_ms=ev_e,
+                        raw_score=round(eff, 4),
+                        snippet=str(row["raw_text"]),
+                        in_halo=in_halo,
+                    )
+                )
+        finally:
+            conn.close()
+    if timings_acc is not None:
+        timings_acc[2] += (time.perf_counter() - t_sem0) * 1000.0
+
+    # Một câu thoại nằm trong nhiều cửa sổ vẫn chỉ có một mốc thời gian thực.
+    for cand in candidates.values():
+        anchor = cand.text_anchor
+        if anchor is not None and anchor.end_ms is not None:
+            cand.anchor_ms = (anchor.at_ms + anchor.end_ms) // 2
+            cand.anchor_frame_id = None  # _build_filmstrip sẽ lấy khung gần mốc chữ/lời
+            cand.evidences.remove(anchor)
+            cand.evidences.insert(0, anchor)
+
+    # Thưởng lân cận ±1 bước cửa sổ trong cùng video (ưu tiên vùng điểm ổn định hơn đỉnh đơn lẻ)
+    if cfg.plateau_neighbor_boost > 0 and candidates:
+        by_vid_step: dict[tuple[str, int], float] = {
+            (c.win.vid, c.win.step_index): c.rrf_score for c in candidates.values()
+        }
+        boosts: dict[int, float] = {}
+        for win_id, c in candidates.items():
+            left = by_vid_step.get((c.win.vid, c.win.step_index - 1), 0.0)
+            right = by_vid_step.get((c.win.vid, c.win.step_index + 1), 0.0)
+            neighbor_avg = 0.5 * (left + right)
+            if neighbor_avg > 0:
+                boosts[win_id] = cfg.plateau_neighbor_boost * neighbor_avg
+        for win_id, b_val in boosts.items():
+            candidates[win_id].rrf_score += b_val
+            candidates[win_id].votes.append(
+                ChannelVote(
+                    channel="PLATEAU",
+                    rank=1,
+                    raw_score=round(b_val, 5),
+                    alpha=round(cfg.plateau_neighbor_boost, 2),
+                    rrf_score=round(b_val, 5),
+                )
+            )
+
+    return candidates, frame_cos_map, eff_weights
+
+
+def _join_visual_shots(
+    store: IndexStore, candidates: dict[int, WindowCandidate], frame_scores: dict[int, float],
+    captions: dict[str, CaptionSpans], cfg: ExperimentConfig,
+) -> None:
+    """Mở rộng đoạn do hình ảnh quyết định, giữ nguyên các mốc ghim bằng lời hoặc chữ."""
+    if not candidates or not frame_scores:
+        return
+
+    def image_led(c: WindowCandidate) -> bool:
+        return (
+            c.anchor_frame_id is not None and c.text_anchor is None
+            and c.best_image_cos >= cfg.min_image_cosine
+            and max(c.votes, key=lambda v: v.rrf_score).channel == "image"
+        )
+
+    if not image_led(max(candidates.values(), key=lambda c: c.rrf_score)):
+        return
+    floor = max(cfg.min_image_cosine, statistics.median(frame_scores.values()))
+    peak = max(frame_scores.values())
+    if peak <= floor:
+        return
+    by_video: dict[str, list[WindowCandidate]] = {}
+    for cand in candidates.values():
+        if image_led(cand):
+            by_video.setdefault(cand.win.vid, []).append(cand)
+
+    # Chỉ thêm một phiếu cho phần thời gian được cả ảnh và chữ xác nhận
+    # ngoài cửa sổ gốc. Hai cửa sổ cùng một chuỗi không cộng điểm cho nhau.
+    supported: dict[tuple[str, VisualScene], list[WindowCandidate]] = {}
+    for vid, items in by_video.items():
+        scenes = visual_scenes(
+            store.shots_by_vid.get(vid, []), store.frames_by_vid.get(vid, []),
+            frame_scores, captions.get(vid, {}), floor=floor,
+            strong=max(floor, cfg.boundary_cosine_ratio * peak), window_ms=cfg.window_ms,
+        )
+        for cand in items:
+            scene = next((s for s in scenes if s.start_ms <= cand.anchor_ms < s.end_ms), None)
+            if scene is None:
+                continue
+            cand.scene = scene
+            if scene.phrases:
+                supported.setdefault((vid, scene), []).append(cand)
+
+    ranked = sorted(supported.items(), key=lambda item: -max(c.best_image_cos for c in item[1]))
+    for rank, ((_, scene), items) in enumerate(ranked, start=1):
+        for cand in items:
+            w = cand.win
+            shared = min(scene.end_ms, w.end_ms) - max(scene.start_ms, w.start_ms)
+            extra_ms = scene.end_ms - scene.start_ms - max(0, shared)
+            weight = min(cfg.alpha_image, cfg.alpha_ocr) * min(1.0, extra_ms / cfg.window_ms)
+            contribution = weight / (cfg.rrf_k + rank)
+            cand.rrf_score += contribution
+            cand.votes.append(ChannelVote(
+                channel="SCENE_OCR", rank=rank, raw_score=extra_ms / 1000,
+                alpha=round(weight, 3), rrf_score=round(contribution, 5),
+            ))
+
+
+def _refine_boundaries_c2(
+    store: IndexStore,
+    vid: str,
+    start_ms: int,
+    end_ms: int,
+    anchors_ms: list[int],
+    evidences: list[EvidenceItem],
+    frame_cos_map: dict[int, float],
+    cfg: ExperimentConfig,
+) -> tuple[int, int]:
+    """Bước C2: Quét khung 1 giây co/giãn biên sát ngưỡng cosine cục bộ & biên OCR/ASR,
+    kèm kẹp cảnh `PySceneDetect` nhận biết phương thức (không cắt cụt câu thoại ASR vắt qua cảnh B-roll).
+    """
+    dur = store.videos[vid].duration_ms
+    shots = store.shots_by_vid.get(vid, [(0, dur)])
+
+    core_speech_evs = [
+        ev
+        for ev in evidences
+        if ev.kind in ("ASR", "ASR_SEM", "ASR+SEM") and not ev.in_halo and ev.end_ms
+    ]
+    core_ocr_evs = [ev for ev in evidences if ev.kind == "OCR" and not ev.in_halo and ev.end_ms]
+    core_text_evs = core_speech_evs + core_ocr_evs
+
+    shot_low = 0
+    shot_high = dur
+    min_single_span_ms = 5500
+    if cfg.clamp_shot_boundaries and shots and anchors_ms:
+        first_a, last_a = min(anchors_ms), max(anchors_ms)
+        # Nếu câu đơn có bằng chứng lời nói vắt qua vết cắt cảnh B-roll (nhưng không có OCR ghim vào 1 cảnh),
+        # mở rộng phạm vi kẹp shot theo khoảng lời thoại để không cắt cụt câu nói xuống 2-3 giây
+        if len(anchors_ms) == 1 and core_speech_evs and not core_ocr_evs:
+            first_a = min(first_a, min(ev.at_ms for ev in core_speech_evs))
+            last_a = max(last_a, max((ev.end_ms or ev.at_ms) - 1 for ev in core_speech_evs))
+        idx_low = 0
+        idx_high = len(shots) - 1
+        for idx, (s_ms, e_ms) in enumerate(shots):
+            if s_ms <= first_a < e_ms:
+                shot_low = s_ms
+                idx_low = idx
+            if s_ms <= last_a < e_ms:
+                shot_high = e_ms
+                idx_high = idx
+        # Chống băm nhỏ micro-shot (< 5.5s) trên video bản tin B-roll chuyển cảnh nhanh:
+        # chỉ gộp thêm shot kề nhau nếu shot đó nằm chồng lấn trong cửa sổ truy hồi gốc [start_ms, end_ms)
+        if len(anchors_ms) == 1:
+            while (shot_high - shot_low) < min_single_span_ms:
+                left_ov = 0
+                if idx_low > 0:
+                    ls, le = shots[idx_low - 1]
+                    left_ov = max(0, min(end_ms, le) - max(start_ms, ls))
+                right_ov = 0
+                if idx_high + 1 < len(shots):
+                    rs, re_ms = shots[idx_high + 1]
+                    right_ov = max(0, min(end_ms, re_ms) - max(start_ms, rs))
+                if left_ov <= 0 and right_ov <= 0:
+                    break
+                if right_ov >= left_ov:
+                    idx_high += 1
+                    shot_high = shots[idx_high][1]
+                else:
+                    idx_low -= 1
+                    shot_low = shots[idx_low][0]
+
+    # Nếu ảnh chi phối và cảnh ngắn vừa một cửa sổ, giữ cả cảnh dù lưới 4 giây cắt ngang.
+    if (
+        len(anchors_ms) == 1 and not core_text_evs and cfg.clamp_shot_boundaries
+        and min_single_span_ms <= shot_high - shot_low <= cfg.window_ms
+    ):
+        start_ms, end_ms = shot_low, shot_high
+        min_single_span_ms = shot_high - shot_low
+
+    new_s = max(shot_low, start_ms)
+    new_e = min(shot_high, end_ms)
+
+    if core_text_evs and len(anchors_ms) == 1:
+        ev_min = min(ev.at_ms for ev in core_text_evs)
+        ev_max = max(ev.end_ms or (ev.at_ms + 1000) for ev in core_text_evs)
+        new_s = max(shot_low, min(new_s, ev_min))
+        new_e = min(shot_high, max(new_e, ev_max))
+
+    v_frames = store.frames_by_vid.get(vid, [])
+    if v_frames and frame_cos_map and anchors_ms:
+        in_frames = [
+            (fid, pts, frame_cos_map.get(fid, -1.0))
+            for (fid, pts, _) in v_frames
+            if new_s <= pts < new_e
+        ]
+        if in_frames:
+            peak_cos = max(c for _, _, c in in_frames)
+            if peak_cos > 0:
+                thresh = cfg.boundary_cosine_ratio * peak_cos
+                active_pts = [pts for _, pts, c in in_frames if c >= thresh]
+                if active_pts:
+                    min_req = min(anchors_ms)
+                    max_req = max(anchors_ms) + 1000
+                    cand_s = min(min(active_pts), min_req)
+                    cand_e = max(max(active_pts) + 1000, max_req)
+                    if core_text_evs:
+                        cand_s = min(cand_s, min(ev.at_ms for ev in core_text_evs))
+                        cand_e = max(
+                            cand_e, max(ev.end_ms or (ev.at_ms + 1000) for ev in core_text_evs)
+                        )
+                    new_s = max(shot_low, cand_s)
+                    new_e = min(shot_high, max(new_s + 1000, cand_e))
+
+    # Đệm đối xứng tối thiểu cho truy vấn 1 sự kiện để đỉnh cosine 1 khung (1s) không làm co rúm tIoU
+    if len(anchors_ms) == 1 and (new_e - new_s) < min_single_span_ms:
+        bound_low = max(0, shot_low)
+        bound_high = min(dur, shot_high) if shot_high > shot_low else dur
+        target_len = min(min_single_span_ms, bound_high - bound_low)
+        if target_len > (new_e - new_s):
+            center = (new_s + new_e) // 2
+            pad_s = center - target_len // 2
+            pad_e = pad_s + target_len
+            if pad_s < bound_low:
+                pad_s = bound_low
+                pad_e = min(bound_high, pad_s + target_len)
+            if pad_e > bound_high:
+                pad_e = bound_high
+                pad_s = max(bound_low, pad_e - target_len)
+            new_s = min(new_s, pad_s)
+            new_e = max(new_e, pad_e)
+
+    if anchors_ms:
+        new_s = max(0, min(new_s, min(anchors_ms)))
+        new_e = min(dur, max(new_e, max(anchors_ms) + 500))
+    if new_e <= new_s:
+        new_e = min(dur, new_s + 1000)
+    return new_s, new_e
+
+
+def _solve_dante_dp_multi_event(
+    store: IndexStore,
+    clause_candidates: list[dict[int, WindowCandidate]],
+    clause_frame_maps: list[dict[int, float]],
+    cfg: ExperimentConfig,
+) -> tuple[list[_RawHitCandidate], bool]:
+    """Quy hoạch động tuyến tính DANTE `O(k·T)` tổng quát cho chuỗi `k >= 2` sự kiện có thứ tự."""
+    num_clauses = len(clause_candidates)
+    max_scores = [
+        max((c.rrf_score for c in cmap.values()), default=0.0) for cmap in clause_candidates
+    ]
+    max_saliences = [
+        max((c.raw_salience for c in cmap.values()), default=0.0) for cmap in clause_candidates
+    ]
+    if any(ms <= 0.0 for ms in max_scores) or any(sl <= 0.0 for sl in max_saliences):
+        return [], False
+
+    per_vid_clauses: dict[str, list[list[WindowCandidate]]] = {}
+    for vid in store.videos:
+        per_vid_clauses[vid] = [[] for _ in range(num_clauses)]
+    for j, cmap in enumerate(clause_candidates):
+        sal_floor = 0.55 * max_saliences[j]
+        has_text_anchor = any(c.text_anchor is not None for c in cmap.values())
+        for cand in cmap.values():
+            # Khi đã định vị được cụm chữ/lời, không thay bằng một đỉnh ảnh ngẫu nhiên
+            # chỉ để thoả điều kiện thứ tự của chuỗi.
+            salient = cand.text_anchor is not None if has_text_anchor else cand.raw_salience >= sal_floor
+            if salient and (
+                not cfg.enable_rejection or _cand_passes_channel_floor(cand, cfg)
+            ):
+                per_vid_clauses[cand.win.vid][j].append(cand)
+
+    merged_frame_cos: dict[int, float] = {}
+    for fmap in clause_frame_maps:
+        for fid, val in fmap.items():
+            merged_frame_cos[fid] = max(merged_frame_cos.get(fid, -1.0), val)
+
+    results: list[_RawHitCandidate] = []
+    any_excluded_by_ordering = False
+    lam_per_ms = cfg.gap_penalty_lambda / 1000.0
+
+    for vid, v_lists in per_vid_clauses.items():
+        if any(len(lst) == 0 for lst in v_lists):
+            continue
+
+        for lst in v_lists:
+            lst.sort(key=lambda c: (c.anchor_ms, c.win.start_ms))
+
+        dp_scores: list[list[float]] = [
+            [-1e18] * len(v_lists[j]) for j in range(num_clauses)
+        ]
+        backptr: list[list[int]] = [[-1] * len(v_lists[j]) for j in range(num_clauses)]
+
+        for idx0, c0 in enumerate(v_lists[0]):
+            dp_scores[0][idx0] = c0.rrf_score / max_scores[0]
+
+        possible_all_stages = True
+        for j in range(1, num_clauses):
+            prev_list = v_lists[j - 1]
+            curr_list = v_lists[j]
+            dq: deque[int] = deque()
+            u_ptr = 0
+            found_any = False
+
+            for idx_curr, c_curr in enumerate(curr_list):
+                t_curr = c_curr.anchor_ms
+                while u_ptr < len(prev_list) and prev_list[u_ptr].anchor_ms < t_curr:
+                    if dp_scores[j - 1][u_ptr] > -1e17:
+                        g_u = dp_scores[j - 1][u_ptr] + lam_per_ms * prev_list[u_ptr].anchor_ms
+                        while dq:
+                            last_u = dq[-1]
+                            g_last = (
+                                dp_scores[j - 1][last_u] + lam_per_ms * prev_list[last_u].anchor_ms
+                            )
+                            if g_last <= g_u:
+                                dq.pop()
+                            else:
+                                break
+                        dq.append(u_ptr)
+                    u_ptr += 1
+
+                while dq and (t_curr - prev_list[dq[0]].anchor_ms) > cfg.max_event_gap_ms:
+                    dq.popleft()
+
+                if dq:
+                    best_u = dq[0]
+                    g_best = dp_scores[j - 1][best_u] + lam_per_ms * prev_list[best_u].anchor_ms
+                    norm_s = c_curr.rrf_score / max_scores[j]
+                    dp_scores[j][idx_curr] = norm_s - lam_per_ms * t_curr + g_best
+                    backptr[j][idx_curr] = best_u
+                    found_any = True
+
+            if not found_any:
+                possible_all_stages = False
+                break
+
+        if not possible_all_stages:
+            any_excluded_by_ordering = True
+            continue
+
+        last_stage = num_clauses - 1
+        for end_idx, chain_score in enumerate(dp_scores[last_stage]):
+            if chain_score <= -1e17:
+                continue
+            chain_cands: list[WindowCandidate] = []
+            cur_idx = end_idx
+            for j in range(last_stage, -1, -1):
+                chain_cands.append(v_lists[j][cur_idx])
+                cur_idx = backptr[j][cur_idx]
+            chain_cands.reverse()
+
+            anchors = [c.anchor_ms for c in chain_cands]
+            hull_start = min(min(c.win.start_ms for c in chain_cands), anchors[0])
+            hull_end = min(
+                store.videos[vid].duration_ms,
+                max(max(c.win.end_ms for c in chain_cands), anchors[-1] + 500),
+            )
+
+            combined_evs: list[EvidenceItem] = []
+            combined_votes: list[ChannelVote] = []
+            for step_idx, c in enumerate(chain_cands, start=1):
+                for ev in _compact_display_evidences(c.evidences, max_items=2):
+                    combined_evs.append(
+                        EvidenceItem(
+                            kind=ev.kind,
+                            at_ms=ev.at_ms,
+                            end_ms=ev.end_ms,
+                            raw_score=ev.raw_score,
+                            snippet=f"[Vế {step_idx}] {ev.snippet}",
+                            bbox=ev.bbox,
+                            in_halo=ev.in_halo,
+                        )
+                    )
+                for vt in c.votes:
+                    combined_votes.append(
+                        ChannelVote(
+                            channel=f"E{step_idx}:{vt.channel}",
+                            rank=vt.rank,
+                            raw_score=vt.raw_score,
+                            alpha=vt.alpha,
+                            rrf_score=vt.rrf_score,
+                            in_halo=vt.in_halo,
+                        )
+                    )
+
+            if cfg.enable_boundary_refine:
+                hull_start, hull_end = _refine_boundaries_c2(
+                    store,
+                    vid,
+                    hull_start,
+                    hull_end,
+                    anchors,
+                    combined_evs,
+                    merged_frame_cos,
+                    cfg,
+                )
+                first, last = chain_cands[0].text_anchor, chain_cands[-1].text_anchor
+                if first and first.kind == "ASR":
+                    hull_start = first.at_ms
+                if last and last.kind == "ASR" and last.end_ms is not None:
+                    hull_end = min(store.videos[vid].duration_ms, last.end_ms)
+
+            raw_rrf_sum = sum(c.rrf_score for c in chain_cands) / num_clauses
+            scaled_score = raw_rrf_sum * (chain_score / num_clauses)
+            results.append(
+                _RawHitCandidate(
+                    vid=vid,
+                    start_ms=hull_start,
+                    end_ms=hull_end,
+                    score=scaled_score,
+                    anchors_ms=anchors,
+                    anchor_frame_id=chain_cands[0].anchor_frame_id,
+                    best_image_cos=min(c.best_image_cos for c in chain_cands),
+                    best_lexical_cov=min(c.best_lexical_cov for c in chain_cands),
+                    passes_channel_floor=all(
+                        _cand_passes_channel_floor(c, cfg) for c in chain_cands
+                    ),
+                    evidences=combined_evs,
+                    votes=combined_votes,
+                )
+            )
+
+    return results, any_excluded_by_ordering
+
+
+def _deduplicate_hits(
+    raw_hits: list[_RawHitCandidate], tiou_threshold: float, *, merge_shared_frame: bool = False,
+) -> list[_RawHitCandidate]:
+    """Giữ đoạn mạnh nhất khi trùng khung neo ảnh hoặc vượt ngưỡng tIoU trong cùng video."""
+    ordered = sorted(raw_hits, key=lambda h: (-h.score, h.vid, h.start_ms, h.end_ms))
+    kept: list[_RawHitCandidate] = []
+    for cand in ordered:
+        duplicate = any(
+            k.vid == cand.vid
+            and (
+                (merge_shared_frame and k.anchor_frame_id is not None and k.anchor_frame_id == cand.anchor_frame_id)
+                or compute_tiou(k.start_ms, k.end_ms, cand.start_ms, cand.end_ms) > tiou_threshold
+            )
+            for k in kept
+        )
+        if not duplicate:
+            kept.append(cand)
+    return kept
+
+
+def search_index(
+    store: IndexStore,
+    query: str,
+    cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol | None = None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+    k: int = 5,
+    override_qvec: np.ndarray | None = None,
+    restrict_vids: set[str] | None = None,
+    adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
+) -> SearchResponse:
+    """Thực thi trọn luồng truy xuất 5 bước trên chỉ mục bất biến `store` kèm vi phân độ trễ & giải phẫu điểm."""
+    t0 = time.perf_counter()
+
+    t_parse0 = time.perf_counter()
+    clauses = parse_ordered_clauses(query) if cfg.enable_temporal_dp else [query.strip()]
+    is_multi_event = len(clauses) >= 2 and cfg.enable_temporal_dp
+    parse_ms = (time.perf_counter() - t_parse0) * 1000.0
+
+    # Tách thứ tự theo câu gốc trước khi dự đoán dấu (ví dụ "roi" có thể thành "rơi").
+    # FTS, kiểm tra mã và bằng chứng luôn dựa trên từ người dùng nhập.
+    t_restore = time.perf_counter()
+    semantic_clauses, status = clauses, "disabled"
+    if cfg.restore_diacritics:
+        device = getattr(image_encoder, "device", None) or getattr(text_encoder, "device", None)
+        kinds = tuple(k for k, enabled in (("ASR", cfg.enable_asr), ("OCR", cfg.enable_ocr)) if enabled)
+        semantic_clauses, status = restore_clauses(
+            clauses, device, store=store, kinds=kinds, restrict_vids=restrict_vids,
+        )
+    diacritics_ms = (time.perf_counter() - t_restore) * 1000.0
+    query_info = dict(
+        clauses=clauses,
+        restored_clauses=semantic_clauses if status == "restored" else [],
+        diacritics_status=status,
+    )
+
+    clause_maps: list[dict[int, WindowCandidate]] = []
+    frame_maps: list[dict[int, float]] = []
+    acc_ch = [0.0, 0.0, 0.0]  # [image_ms, fts5_ms, hybrid_ms]
+    eff_weights: dict[str, float] = {}
+    group_shots = (
+        cfg.group_visual_shots and cfg.enable_image and cfg.enable_boundary_refine
+        and cfg.clamp_shot_boundaries and not is_multi_event and not extract_number_or_code_tokens(query)
+    )
+    captions: dict[str, CaptionSpans] = {}
+
+    for cl, semantic_cl in zip(clauses, semantic_clauses, strict=True):
+        cmap, fmap, w_used = _score_clause_windows(
+            store,
+            cl,
+            cfg,
+            image_encoder=image_encoder,
+            text_encoder=text_encoder,
+            override_qvec=override_qvec if len(clauses) == 1 else None,
+            restrict_vids=restrict_vids,
+            timings_acc=acc_ch,
+            encoder_clause=semantic_query_text(semantic_cl) if cfg.adaptive_query_weights else semantic_cl,
+            adjust_vector=adjust_vector if len(clauses) == 1 else None,
+            caption_spans=captions if group_shots else None,
+        )
+        clause_maps.append(cmap)
+        frame_maps.append(fmap)
+        if not eff_weights:
+            eff_weights = w_used
+
+    t_dp0 = time.perf_counter()
+    if group_shots:
+        _join_visual_shots(store, clause_maps[0], frame_maps[0], captions, cfg)
+    vid_best_pre_gate: dict[str, float] = {}
+    for cmap in clause_maps:
+        for cand in cmap.values():
+            vid_best_pre_gate[cand.win.vid] = max(
+                vid_best_pre_gate.get(cand.win.vid, 0.0), cand.rrf_score
+            )
+    pre_gate_top_videos = [
+        v for v, _ in sorted(vid_best_pre_gate.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    ]
+
+    # Mã số phải có mặt trong cùng bằng chứng của đúng vế. Kiểm tra trước DP và
+    # gỡ trùng, nếu không một cửa sổ sai mã có thể loại mất cửa sổ đúng mã.
+    missing_number = False
+    if cfg.enable_rejection and cfg.require_number_match and (cfg.enable_ocr or cfg.enable_asr):
+        for clause, cmap in zip(clauses, clause_maps):
+            required = set(extract_number_or_code_tokens(clause))
+            if not required or not cmap:
+                continue
+            for win_id, cand in list(cmap.items()):
+                if not any(
+                    not ev.in_halo and ev.kind != "image"
+                    and required.issubset(extract_number_or_code_tokens(ev.snippet))
+                    for ev in cand.evidences
+                ):
+                    del cmap[win_id]
+            missing_number |= not cmap
+
+    excluded_by_ordering = False
+    if is_multi_event:
+        raw_hits, excluded_by_ordering = _solve_dante_dp_multi_event(
+            store, clause_maps, frame_maps, cfg
+        )
+    else:
+        raw_hits = []
+        cmap0 = clause_maps[0]
+        fmap0 = frame_maps[0]
+        for cand in cmap0.values():
+            s_ms, e_ms = cand.win.start_ms, cand.win.end_ms
+            if cand.scene is not None:
+                s_ms, e_ms = cand.scene.start_ms, cand.scene.end_ms
+            elif cfg.enable_boundary_refine:
+                anchor = cand.text_anchor
+                boundary_evidence = cand.evidences
+                if anchor:
+                    boundary_evidence = [anchor]
+                elif cfg.adaptive_query_weights and cand.anchor_frame_id is not None:
+                    # Không để vài từ trùng tình cờ kéo dài đoạn qua vết cắt cảnh.
+                    image_vote = sum(v.rrf_score for v in cand.votes if v.channel == "image")
+                    if image_vote > cand.rrf_score / 2:
+                        boundary_evidence = []
+                if anchor and anchor.kind == "ASR" and anchor.end_ms is not None:
+                    s_ms, e_ms = anchor.at_ms, anchor.end_ms
+                s_ms, e_ms = _refine_boundaries_c2(
+                    store,
+                    cand.win.vid,
+                    s_ms,
+                    e_ms,
+                    [cand.anchor_ms],
+                    boundary_evidence,
+                    fmap0,
+                    cfg,
+                )
+            raw_hits.append(
+                _RawHitCandidate(
+                    vid=cand.win.vid,
+                    start_ms=s_ms,
+                    end_ms=e_ms,
+                    score=cand.rrf_score,
+                    anchors_ms=[cand.anchor_ms],
+                    anchor_frame_id=cand.anchor_frame_id,
+                    best_image_cos=cand.best_image_cos,
+                    best_lexical_cov=cand.best_lexical_cov,
+                    passes_channel_floor=_cand_passes_channel_floor(cand, cfg),
+                    evidences=cand.evidences,
+                    votes=cand.votes,
+                )
+            )
+    fusion_dp_ms = (time.perf_counter() - t_dp0) * 1000.0
+
+    t_post0 = time.perf_counter()
+    total_corpus_windows = max(1, len(store.windows))
+    all_window_scores = [h.score for h in raw_hits]
+    if len(all_window_scores) < total_corpus_windows:
+        all_window_scores.extend([0.0] * (total_corpus_windows - len(all_window_scores)))
+    corpus_median_score = float(statistics.median(all_window_scores))
+
+    deduped = _deduplicate_hits(raw_hits, cfg.dedup_tiou_threshold, merge_shared_frame=group_shots)
+
+    def _make_timings() -> tuple[float, StageTimings]:
+        post_ms = (time.perf_counter() - t_post0) * 1000.0
+        tot_ms = (time.perf_counter() - t0) * 1000.0
+        return round(tot_ms, 3), StageTimings(
+            parse_ms=round(parse_ms, 3),
+            diacritics_ms=round(diacritics_ms, 3),
+            image_ms=round(acc_ch[0], 3),
+            fts5_ms=round(acc_ch[1], 3),
+            hybrid_asr_ms=round(acc_ch[2], 3),
+            fusion_dp_ms=round(fusion_dp_ms, 3),
+            post_gate_ms=round(post_ms, 3),
+            total_ms=round(tot_ms, 3),
+        )
+
+    diag: DiagnosticReason = "ok"
+    if not deduped:
+        diag = "excluded_by_ordering" if excluded_by_ordering else "no_candidates"
+        if missing_number:
+            diag = "missing_number_token"
+        el_ms, st_timings = _make_timings()
+        return SearchResponse(
+            status="no_match",
+            index=store.version,
+            config_id=cfg.config_id,
+            elapsed_ms=el_ms,
+            timings=st_timings,
+            effective_weights=eff_weights,
+            **query_info,
+            pre_gate_top_videos=pre_gate_top_videos,
+            diagnostic_reason=diag,
+            hits=[],
+        )
+
+    if cfg.enable_rejection:
+        top_hit = deduped[0]
+        if not top_hit.passes_channel_floor or top_hit.score < cfg.min_rrf_score:
+            el_ms, st_timings = _make_timings()
+            return SearchResponse(
+                status="no_match",
+                index=store.version,
+                config_id=cfg.config_id,
+                elapsed_ms=el_ms,
+                timings=st_timings,
+                effective_weights=eff_weights,
+                **query_info,
+                pre_gate_top_videos=pre_gate_top_videos,
+                diagnostic_reason="low_primary_score",
+                hits=[],
+            )
+
+        if top_hit.best_lexical_cov < 0.95 and total_corpus_windows >= 4:
+            if (top_hit.score - corpus_median_score) < cfg.min_peak_to_median_margin:
+                el_ms, st_timings = _make_timings()
+                return SearchResponse(
+                    status="no_match",
+                    index=store.version,
+                    config_id=cfg.config_id,
+                    elapsed_ms=el_ms,
+                    timings=st_timings,
+                    effective_weights=eff_weights,
+                    **query_info,
+                    pre_gate_top_videos=pre_gate_top_videos,
+                    diagnostic_reason="low_confidence_margin",
+                    hits=[],
+                )
+
+    final_hits: list[SearchHit] = []
+    for rank_i, h in enumerate(deduped[:k], start=1):
+        primary_anchor = h.anchors_ms[0] if h.anchors_ms else (h.start_ms + h.end_ms) // 2
+        thumb_url, resolved_fid, strip = _build_filmstrip(
+            store, h.vid, primary_anchor, halo_ms=cfg.halo_ms
+        )
+        final_hits.append(
+            SearchHit(
+                vid=h.vid,
+                start_ms=h.start_ms,
+                end_ms=h.end_ms,
+                rank=rank_i,
+                score=round(h.score, 6),
+                anchors_ms=h.anchors_ms,
+                anchor_frame_id=h.anchor_frame_id if h.anchor_frame_id is not None else resolved_fid,
+                thumb=thumb_url,
+                evidence=_compact_display_evidences(h.evidences, max_items=6),
+                channel_votes=h.votes,
+                filmstrip=strip,
+            )
+        )
+
+    el_ms, st_timings = _make_timings()
+    return SearchResponse(
+        status="ok",
+        index=store.version,
+        config_id=cfg.config_id,
+        elapsed_ms=el_ms,
+        timings=st_timings,
+        effective_weights=eff_weights,
+        **query_info,
+        pre_gate_top_videos=pre_gate_top_videos,
+        diagnostic_reason="ok",
+        hits=final_hits,
+    )
+
+
+def compare_configs_ab(
+    store: IndexStore,
+    req: ABCompareRequest,
+    left_cfg: ExperimentConfig,
+    right_cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol | None = None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+) -> ABCompareResponse:
+    """Chạy đối chứng song song 2 cấu hình thí nghiệm (ví dụ `A1` vs `D1`) và tóm tắt sự khác biệt."""
+    eff_right = apply_sandbox_overrides(right_cfg, req.right_overrides)
+    left_resp = search_index(
+        store, req.query, left_cfg, image_encoder=image_encoder, text_encoder=text_encoder, k=req.k
+    )
+    right_resp = search_index(
+        store, req.query, eff_right, image_encoder=image_encoder, text_encoder=text_encoder, k=req.k
+    )
+
+    diffs: list[str] = []
+    if left_resp.status != right_resp.status:
+        diffs.append(
+            f"Trạng thái phản hồi đổi từ '{left_resp.status}' ({left_resp.diagnostic_reason}) "
+            f"sang '{right_resp.status}' ({right_resp.diagnostic_reason})."
+        )
+    if left_resp.hits and right_resp.hits:
+        l1, r1 = left_resp.hits[0], right_resp.hits[0]
+        if l1.vid != r1.vid:
+            diffs.append(
+                f"Đổi video Hạng #1: {left_cfg.config_id} chọn {l1.vid} [{l1.start_ms}..{l1.end_ms} ms), "
+                f"trong khi {eff_right.config_id} đưa {r1.vid} [{r1.start_ms}..{r1.end_ms} ms) lên đầu."
+            )
+        else:
+            ov = compute_tiou(l1.start_ms, l1.end_ms, r1.start_ms, r1.end_ms)
+            diffs.append(
+                f"Cùng chọn {r1.vid} ở Hạng #1; độ trùng biên thời gian tIoU giữa hai cấu hình = {ov:.3f} "
+                f"([{l1.start_ms}..{l1.end_ms}) vs [{r1.start_ms}..{r1.end_ms}))."
+            )
+    diffs.append(
+        f"Độ trễ: {left_cfg.config_id} = {left_resp.elapsed_ms:.2f} ms vs "
+        f"{eff_right.config_id} = {right_resp.elapsed_ms:.2f} ms."
+    )
+    return ABCompareResponse(query=req.query, left=left_resp, right=right_resp, diff_summary=diffs)
+
+
+def search_similar_frames(
+    store: IndexStore, frame_id: int, k: int = 8, exclude_same_window_ms: int = 2000
+) -> list[SimilarFrameHit]:
+    """Tìm khung hình tương tự (`Query-by-Frame`) trực tiếp trên ma trận `mmap`."""
+    if frame_id not in store.frame_lookup:
+        raise KeyError(f"Không tồn tại frame_id={frame_id}")
+    src_vid, src_pts, _ = store.frame_lookup[frame_id]
+    qvec = np.asarray(store.vectors[frame_id], dtype=np.float32)
+    sims = np.asarray(store.vectors @ qvec, dtype=np.float32)
+    order = np.argsort(-sims)
+
+    out: list[SimilarFrameHit] = []
+    for idx in order:
+        fid = int(idx)
+        vid, pts, thumb_rel = store.frame_lookup[fid]
+        if vid == src_vid and abs(pts - src_pts) <= exclude_same_window_ms:
+            continue
+        out.append(
+            SimilarFrameHit(
+                frame_id=fid,
+                vid=vid,
+                pts_ms=pts,
+                cosine=round(float(sims[fid]), 4),
+                thumb=f"/thumb/{store.version}/{thumb_rel.lstrip('/')}",
+            )
+        )
+        if len(out) >= k:
+            break
+    return out
+
+
+def refine_session_search(
+    store: IndexStore,
+    req: RefineRequest,
+    cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+    alpha: float = 1.0,
+    beta: float = 0.65,
+    gamma: float = 0.40,
+) -> SearchResponse:
+    """Tinh chỉnh truy vấn nhiều lượt kèm phản hồi liên quan Rocchio (`POST /api/refine`)."""
+    merged_query = (
+        f"{req.base_query.strip()} {req.followup_query.strip()}".strip()
+        if req.followup_query.strip()
+        else req.base_query.strip()
+    )
+    pos_ids = [fid for fid in req.positive_frame_ids if fid in store.frame_lookup]
+    neg_ids = [fid for fid in req.negative_frame_ids if fid in store.frame_lookup]
+
+    def apply_feedback(qvec: np.ndarray) -> np.ndarray:
+        rocchio = alpha * qvec
+        if pos_ids:
+            pos_mean = np.mean(np.asarray(store.vectors[pos_ids], dtype=np.float32), axis=0)
+            rocchio = rocchio + beta * l2_normalize_rows(pos_mean)
+        if neg_ids:
+            neg_mean = np.mean(np.asarray(store.vectors[neg_ids], dtype=np.float32), axis=0)
+            rocchio = rocchio - gamma * l2_normalize_rows(neg_mean)
+        return l2_normalize_rows(rocchio)
+
+    vids_filter = set(req.restrict_vids) if req.restrict_vids else None
+    return search_index(
+        store,
+        merged_query,
+        cfg,
+        image_encoder=image_encoder,
+        text_encoder=text_encoder,
+        k=req.k,
+        adjust_vector=apply_feedback if pos_ids or neg_ids else None,
+        restrict_vids=vids_filter,
+    )

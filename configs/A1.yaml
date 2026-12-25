@@ -1,0 +1,10 @@
+config_id: A1
+description: "Mốc đơn kênh Hình ảnh (SigLIP 2 Base, cửa sổ 8s/4s)"
+enable_image: true
+enable_asr: false
+enable_ocr: false
+enable_hybrid_asr: false
+adaptive_query_weights: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

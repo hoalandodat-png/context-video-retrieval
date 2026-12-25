@@ -1,0 +1,9 @@
+config_id: B4
+description: "Bỏ hẳn kênh Chữ trên hình (chỉ chạy Hình ảnh + ASR)"
+enable_image: true
+enable_asr: true
+enable_ocr: false
+enable_hybrid_asr: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false

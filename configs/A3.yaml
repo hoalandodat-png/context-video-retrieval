@@ -1,0 +1,10 @@
+config_id: A3
+description: "Mốc đơn kênh Chữ trên hình (PP-OCRv5 + SQLite FTS5 BM25)"
+enable_image: false
+enable_asr: false
+enable_ocr: true
+enable_hybrid_asr: false
+adaptive_query_weights: false
+enable_temporal_dp: false
+enable_boundary_refine: false
+enable_rejection: false
