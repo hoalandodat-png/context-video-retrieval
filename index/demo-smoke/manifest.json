@@ -1,0 +1,27 @@
+{
+  "version": "demo-smoke",
+  "split": "dev",
+  "encoder_id": "mock/deterministic-bag-64",
+  "dim": 64,
+  "text_encoder_id": "mock/deterministic-bag-64",
+  "text_dim": 64,
+  "tokenizer_id": "vi-syllable-bigram-v2",
+  "window_cfg": {
+    "window_ms": 8000,
+    "stride_ms": 4000
+  },
+  "counts": {
+    "videos": 1,
+    "frames": 60,
+    "windows": 14,
+    "asr": 1,
+    "ocr": 2,
+    "shots": 2
+  },
+  "file_hashes": {
+    "index.db": "af3a744bd75e93558ce94e0df922f4d0e18035417af35b2b31e85bafd4687c7f",
+    "vectors.f32.npy": "3fb99139580b4b75eb7380b83bf7553f5f0b4f46b28d276cd59b46559d53a5e9",
+    "text_vectors.f32.npy": "76e25f338f931f5eebd6bbd25d765ba5d85340b98e8761cd4624b8a9d75de399",
+    "text_evidence_ids.i64.npy": "fc44e6cab97678b988677b1e24dc073c80b029ccf6566c7bc1bd9ec1061a6106"
+  }
+}

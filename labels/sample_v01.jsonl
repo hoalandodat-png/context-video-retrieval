@@ -1,0 +1,2 @@
+{"qid":"D001","split":"dev","kind":"order","query":"Mở sổ xanh rồi kẹp tờ giấy vàng","pair_id":"P_DEV_01","answers":[{"vid":"V01","start_ms":34000,"end_ms":46000,"events_ms":[[34000,38000],[41000,46000]]}]}
+{"qid":"D041","split":"dev","kind":"none","query":"Kẹp tờ giấy vàng trước khi mở sổ xanh","pair_id":"P_DEV_01","answers":[]}

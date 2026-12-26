@@ -1,0 +1,618 @@
+"""Ứng dụng FastAPI phục vụ tìm kiếm đoạn video và phát luồng MP4 cục bộ."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import threading
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
+from PIL import Image
+from pydantic import BaseModel
+
+from sir.contracts import (
+    ABCompareRequest,
+    ABCompareResponse,
+    ExperimentConfig,
+    RefineRequest,
+    SearchRequest,
+    SearchResponse,
+    SimilarFrameHit,
+)
+from sir.drive_media import (
+    DriveMediaError,
+    ensure_thumbs_archive_cached,
+    get_drive_cache_status,
+    resolve_or_fetch_thumb,
+    resolve_or_fetch_video,
+)
+from sir.encoders import (
+    DeterministicBagEncoder,
+    QueryEncoderProtocol,
+    Siglip2Encoder,
+    TextSemanticEncoderProtocol,
+    VietnameseTextEncoder,
+)
+from sir.evaluate import ABLATION_CONFIG_IDS, aggregate_scores, load_labels_jsonl, score_single_query
+from sir.search import (
+    apply_sandbox_overrides,
+    compare_configs_ab,
+    refine_session_search,
+    search_index,
+    search_similar_frames,
+)
+from sir.storage import IndexIntegrityError, IndexStore
+from sir.vietnamese import fold_vietnamese_ascii
+
+
+class SwitchIndexRequest(BaseModel):
+    index_name: str
+
+
+def _infer_data_root_for_index(project_root: Path, index_name: str, explicit_data: str | Path | None = None) -> Path:
+    if explicit_data:
+        return Path(explicit_data)
+    if (index_name.startswith("public-vn") or index_name.startswith("ext-vn")) and (
+        project_root / "data" / "public_vn"
+    ).is_dir():
+        return project_root / "data" / "public_vn"
+    if index_name == "demo-smoke" and (project_root / "data" / "demo_smoke").is_dir():
+        return project_root / "data" / "demo_smoke"
+    return project_root / "data"
+
+
+def _resolve_default_index_and_data(
+    project_root: Path,
+    index_dir: str | Path | None,
+    data_root: str | Path | None,
+) -> tuple[Path, Path]:
+    env_idx = os.environ.get("SIR_INDEX_DIR", "").strip()
+    env_data = os.environ.get("SIR_DATA_ROOT", "").strip()
+
+    if index_dir is not None or env_idx:
+        chosen_idx = Path(index_dir or env_idx)
+        chosen_data = _infer_data_root_for_index(
+            project_root, chosen_idx.name, data_root or (env_data if env_data else None)
+        )
+        return chosen_idx, chosen_data
+
+    for cand_name in ("dev-v1", "test-v1", "ext-vn-12", "public-vn-v1", "demo-smoke"):
+        cand_idx = project_root / "index" / cand_name
+        if (cand_idx / "manifest.json").is_file():
+            chosen_data = _infer_data_root_for_index(
+                project_root, cand_name, data_root or (env_data if env_data else None)
+            )
+            return cand_idx, chosen_data
+
+    return project_root / "index" / "dev-v1", _infer_data_root_for_index(
+        project_root, "dev-v1", data_root or (env_data if env_data else None)
+    )
+
+
+@dataclass
+class AppRuntime:
+    project_root: Path
+    index_dir: Path
+    data_root: Path
+    default_config: ExperimentConfig
+    configs: dict[str, ExperimentConfig]
+    store: IndexStore | None = None
+    image_encoder: QueryEncoderProtocol | None = None
+    text_encoder: TextSemanticEncoderProtocol | None = None
+    startup_error: str | None = None
+
+    def ensure_ready(self) -> IndexStore:
+        if self.startup_error or self.store is None:
+            detail = self.startup_error or "Chỉ mục chưa sẵn sàng"
+            raise HTTPException(status_code=503, detail=detail)
+        return self.store
+
+    def list_available_indexes(self) -> list[str]:
+        idx_root = self.project_root / "index"
+        if not idx_root.is_dir():
+            return []
+        return sorted(
+            d.name
+            for d in idx_root.iterdir()
+            if d.is_dir() and not d.name.startswith(".") and (d / "manifest.json").is_file()
+        )
+
+    def mount_index(
+        self,
+        new_idx_dir: Path,
+        new_data_root: Path,
+        *,
+        explicit_img_enc: QueryEncoderProtocol | None = None,
+        explicit_txt_enc: TextSemanticEncoderProtocol | None = None,
+    ) -> IndexStore:
+        expected_enc = explicit_img_enc.encoder_id if explicit_img_enc is not None else None
+        new_store = IndexStore.open(new_idx_dir, expected_encoder_id=expected_enc)
+
+        # Tái sử dụng bộ mã hóa đã nạp trên GPU nếu cùng model_id để chuyển chỉ mục trong < 10 ms!
+        enc_id = str(new_store.manifest["encoder_id"])
+        if explicit_img_enc is not None:
+            img_enc = explicit_img_enc
+        elif self.image_encoder is not None and self.image_encoder.encoder_id == enc_id:
+            img_enc = self.image_encoder
+        elif enc_id.startswith("mock/"):
+            img_enc = DeterministicBagEncoder(dim=new_store.dim, encoder_id=enc_id)
+        else:
+            img_enc = Siglip2Encoder(model_id=enc_id)
+
+        txt_enc: TextSemanticEncoderProtocol | None = None
+        t_id = str(new_store.manifest.get("text_encoder_id") or "")
+        if explicit_txt_enc is not None:
+            txt_enc = explicit_txt_enc
+        elif t_id:
+            if self.text_encoder is not None and self.text_encoder.model_id == t_id:
+                txt_enc = self.text_encoder
+            elif t_id.startswith("mock/"):
+                txt_enc = DeterministicBagEncoder(
+                    dim=int(new_store.manifest.get("text_dim", 64)), encoder_id=t_id
+                )
+            else:
+                txt_enc = VietnameseTextEncoder(model_id=t_id)
+
+        if self.store is not None:
+            self.store.close()
+        self.index_dir = new_idx_dir
+        self.data_root = new_data_root
+        self.store = new_store
+        self.image_encoder = img_enc
+        self.text_encoder = txt_enc
+        self.startup_error = None
+        return new_store
+
+
+def create_app(
+    *,
+    index_dir: str | Path | None = None,
+    data_root: str | Path | None = None,
+    config_path: str | Path | None = None,
+    project_root: str | Path | None = None,
+    image_encoder: QueryEncoderProtocol | None = None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+) -> FastAPI:
+    project_root = Path(project_root).resolve() if project_root is not None else Path(__file__).resolve().parent.parent
+    idx_path, d_root = _resolve_default_index_and_data(project_root, index_dir, data_root)
+    cfg_file = Path(config_path or os.environ.get("SIR_CONFIG_PATH", project_root / "configs" / "D1.yaml"))
+
+    configs: dict[str, ExperimentConfig] = {}
+    cfg_dir = project_root / "configs"
+    if cfg_dir.is_dir():
+        for yml in sorted(cfg_dir.glob("*.yaml")):
+            try:
+                loaded = ExperimentConfig.from_yaml(yml)
+                configs[loaded.config_id] = loaded
+            except Exception:
+                continue
+
+    if cfg_file.is_file():
+        default_cfg = ExperimentConfig.from_yaml(cfg_file)
+    else:
+        default_cfg = ExperimentConfig(
+            config_id="D1",
+            enable_image=True,
+            enable_asr=True,
+            enable_ocr=True,
+            enable_hybrid_asr=True,
+            adaptive_query_weights=True,
+            plateau_neighbor_boost=0.12,
+            enable_temporal_dp=True,
+            enable_boundary_refine=True,
+            enable_rejection=True,
+        )
+    configs[default_cfg.config_id] = default_cfg
+
+    runtime = AppRuntime(
+        project_root=project_root,
+        index_dir=idx_path,
+        data_root=d_root,
+        default_config=default_cfg,
+        configs=configs,
+    )
+
+    try:
+        runtime.mount_index(
+            idx_path,
+            d_root,
+            explicit_img_enc=image_encoder,
+            explicit_txt_enc=text_encoder,
+        )
+    except (IndexIntegrityError, FileNotFoundError, OSError) as exc:
+        runtime.startup_error = str(exc)
+
+    api = FastAPI(
+        title="Scene Intelligence Retrieval API",
+        version="1.0.0",
+        description="Tìm đoạn video tiếng Việt cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
+    )
+    api.state.runtime = runtime
+
+    static_html = Path(__file__).resolve().parent / "static" / "index.html"
+
+    @api.get("/", response_class=HTMLResponse)
+    def serve_ui() -> HTMLResponse:
+        if static_html.is_file():
+            return HTMLResponse(static_html.read_text(encoding="utf-8"))
+        return HTMLResponse("<h1>Scene Intelligence Retrieval</h1>")
+
+    @api.get("/health")
+    def health() -> dict[str, object]:
+        store = runtime.ensure_ready()
+        return {
+            "status": "ready",
+            "index": store.version,
+            "split": store.manifest.get("split"),
+            "encoder_id": store.manifest.get("encoder_id"),
+            "hybrid_text_encoder": store.manifest.get("text_encoder_id") or None,
+            "counts": store.manifest.get("counts", {}),
+            "default_config": runtime.default_config.config_id,
+            "available_configs": sorted(runtime.configs.keys()),
+            "available_indexes": runtime.list_available_indexes(),
+            "configs_detail": {k: v.model_dump() for k, v in runtime.configs.items()},
+            "drive_media": get_drive_cache_status(project_root),
+        }
+
+    @api.get("/api/drive-status")
+    def drive_status() -> dict[str, object]:
+        return get_drive_cache_status(project_root)
+
+    @api.post("/api/drive-prefetch")
+    def drive_prefetch(vid: str = "") -> dict[str, object]:
+        store = runtime.ensure_ready()
+        try:
+            ensure_thumbs_archive_cached(project_root)
+            targets = [vid.strip()] if vid.strip() else list(store.videos.keys())
+            fetched = []
+            for v_id in targets:
+                vrec = store.videos.get(v_id)
+                local_cands = [runtime.data_root / vrec.rel_path] if vrec else []
+                p = resolve_or_fetch_video(v_id, project_root=project_root, local_candidates=local_cands)
+                if p is not None:
+                    fetched.append(v_id)
+            st = get_drive_cache_status(project_root)
+            st["fetched_now"] = fetched
+            return st
+        except DriveMediaError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.post("/api/switch-index")
+    def switch_index(req: SwitchIndexRequest) -> dict[str, object]:
+        target_idx = project_root / "index" / req.index_name.strip()
+        if not (target_idx / "manifest.json").is_file():
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy chỉ mục '{req.index_name}'")
+        target_data = _infer_data_root_for_index(project_root, target_idx.name)
+        try:
+            store = runtime.mount_index(target_idx, target_data)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {
+            "status": "mounted",
+            "index": store.version,
+            "counts": store.manifest.get("counts", {}),
+            "available_indexes": runtime.list_available_indexes(),
+        }
+
+    @api.post("/api/bootstrap-demo")
+    def bootstrap_demo() -> dict[str, object]:
+        from scripts.run_demo import prepare_demo_environment
+
+        demo_idx, demo_data = prepare_demo_environment(project_root)
+        store = runtime.mount_index(demo_idx, demo_data)
+        return {"status": "mounted", "index": store.version, "counts": store.manifest.get("counts", {})}
+
+    @api.get("/api/corpus")
+    def inspect_corpus(vid: str = "") -> dict[str, object]:
+        """Trình soi kho dữ liệu đã lập chỉ mục (videos, shots, lời thoại ASR & chữ OCR) phục vụ thiết kế thí nghiệm."""
+        store = runtime.ensure_ready()
+        videos_summary = []
+        conn = store.connect_ro()
+        try:
+            ev_counts = {
+                (r["vid"], r["kind"]): int(r["cnt"])
+                for r in conn.execute("SELECT vid, kind, COUNT(*) AS cnt FROM evidence GROUP BY vid, kind")
+            }
+            for v_id, vrec in store.videos.items():
+                frames_v = store.frames_by_vid.get(v_id, [])
+                mid_thumb = (
+                    f"/thumb/{store.version}/{frames_v[len(frames_v)//2][2]}"
+                    if frames_v
+                    else ""
+                )
+                videos_summary.append(
+                    {
+                        "vid": v_id,
+                        "duration_ms": vrec.duration_ms,
+                        "source_group": vrec.source_group,
+                        "split": vrec.split,
+                        "rights": vrec.rights,
+                        "frames": len(frames_v),
+                        "shots": len(store.shots_by_vid.get(v_id, [])),
+                        "asr_count": ev_counts.get((v_id, "ASR"), 0),
+                        "ocr_count": ev_counts.get((v_id, "OCR"), 0),
+                        "preview_thumb": mid_thumb,
+                    }
+                )
+
+            selected_vid = vid.strip() or (videos_summary[0]["vid"] if videos_summary else "")
+            asr_items = []
+            ocr_items = []
+            shots_items = []
+            if selected_vid in store.videos:
+                shots_items = [
+                    {"start_ms": s, "end_ms": e}
+                    for s, e in store.shots_by_vid.get(selected_vid, [])
+                ]
+                for r in conn.execute(
+                    "SELECT start_ms, end_ms, raw_text, conf FROM evidence WHERE vid=? AND kind='ASR' ORDER BY start_ms ASC",
+                    (selected_vid,),
+                ):
+                    asr_items.append(
+                        {
+                            "start_ms": int(r["start_ms"]),
+                            "end_ms": int(r["end_ms"]),
+                            "text": str(r["raw_text"]),
+                        }
+                    )
+                for r in conn.execute(
+                    "SELECT start_ms, end_ms, raw_text, conf FROM evidence WHERE vid=? AND kind='OCR' ORDER BY start_ms ASC LIMIT 120",
+                    (selected_vid,),
+                ):
+                    ocr_items.append(
+                        {
+                            "start_ms": int(r["start_ms"]),
+                            "end_ms": int(r["end_ms"]),
+                            "text": str(r["raw_text"]),
+                            "conf": round(float(r["conf"]), 3),
+                        }
+                    )
+        finally:
+            conn.close()
+
+        return {
+            "index": store.version,
+            "videos": videos_summary,
+            "selected_vid": selected_vid,
+            "shots": shots_items,
+            "asr": asr_items,
+            "ocr": ocr_items,
+        }
+
+    @api.get("/api/sample-queries")
+    def sample_queries() -> list[dict[str, str]]:
+        store = runtime.ensure_ready()
+        if store.version.startswith("ext-vn"):
+            return [
+                {"label": "1. Y tế (Rửa tay phòng bệnh)", "query": "hướng dẫn các bước rửa tay sạch bằng xà phòng và nước"},
+                {"label": "2. Không dấu (Tự khôi phục dấu)", "query": "hoi an so tan khach du lich vi bao damrey"},
+                {"label": "3. Chữ trên hình (OCR đa dòng)", "query": "Màn hình thông báo trường hợp khẩn cấp xin gọi 9-1-1 hoặc 877-ASK-LAPD"},
+                {"label": "4. Giáo dục khí hậu / Lịch sử", "query": "các vùng khí hậu nhiệt đới và gió mùa ở Việt Nam"},
+                {"label": "5. Chuỗi 2 sự kiện nối tiếp (A → B)", "query": "Mỗi ngày bưu cục tiếp nhận trung bình ba mươi đến năm mươi hồ sơ rồi vào thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ"},
+                {"label": "6. Đảo thứ tự (Cổng từ chối D1)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
+                {"label": "7. Đổi mã số sai (Cổng từ chối D1)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
+            ]
+        if store.version.startswith("public-vn"):
+            return [
+                {"label": "1. Đa kênh (Ảnh+Lời+Chữ)", "query": "cấp đổi giấy phép lái xe tại bưu điện"},
+                {"label": "2. Đồng nghĩa lời nói (Hybrid ASR)", "query": "chuyển phát bằng lái xe về tận gia đình cho người dân"},
+                {"label": "3. Chữ trên màn hình (OCR)", "query": "BƯU ĐIỆN TỈNH THANH HÓA ĐẨY MẠNH DỊCH VỤ"},
+                {"label": "4. Bản tin quốc tế VOA", "query": "Tân Thủ tướng Malaysia trong bản tin thời sự"},
+                {"label": "5. Chuỗi 2 cảnh nối tiếp (A → B)", "query": "người dân nộp hồ sơ tại quầy rồi nhân viên nhập dữ liệu máy tính"},
+                {"label": "6. Câu âm đổi mã số (Từ chối D1)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 999" trên bàn bếp'},
+            ]
+        return [
+            {"label": "1. Hai hành động thuận", "query": "Mở sổ xanh trên bàn học rồi kẹp tờ giấy vàng vào sổ"},
+            {"label": "2. Đảo thứ tự (từ chối)", "query": "Kẹp tờ giấy vàng vào sổ trước khi mở sổ xanh trên bàn học"},
+            {"label": "3. Thẻ chữ ĐỀ SỐ 12", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 12"'},
+            {"label": "4. Đổi số 15 (từ chối)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 15"'},
+            {"label": "5. Lời nói ASR", "query": "Chiều nay học hình học"},
+        ]
+
+    @api.post("/api/search", response_model=SearchResponse)
+    def api_search(req: SearchRequest) -> SearchResponse:
+        store = runtime.ensure_ready()
+        base_cfg = runtime.default_config
+        if req.config_id:
+            if req.config_id not in runtime.configs:
+                raise HTTPException(status_code=422, detail=f"Không tìm thấy cấu hình '{req.config_id}'")
+            base_cfg = runtime.configs[req.config_id]
+        eff_cfg = apply_sandbox_overrides(base_cfg, req.overrides)
+        return search_index(
+            store,
+            req.query,
+            eff_cfg,
+            image_encoder=runtime.image_encoder,
+            text_encoder=runtime.text_encoder,
+            k=req.k,
+        )
+
+    @api.post("/api/ab-compare", response_model=ABCompareResponse)
+    def api_ab_compare(req: ABCompareRequest) -> ABCompareResponse:
+        store = runtime.ensure_ready()
+        if req.left_config_id not in runtime.configs:
+            raise HTTPException(status_code=422, detail=f"Không tìm thấy cấu hình '{req.left_config_id}'")
+        if req.right_config_id not in runtime.configs:
+            raise HTTPException(status_code=422, detail=f"Không tìm thấy cấu hình '{req.right_config_id}'")
+        return compare_configs_ab(
+            store,
+            req,
+            runtime.configs[req.left_config_id],
+            runtime.configs[req.right_config_id],
+            image_encoder=runtime.image_encoder,
+            text_encoder=runtime.text_encoder,
+        )
+
+    @api.post("/api/quick-benchmark")
+    def api_quick_benchmark(full: bool = False, no_diacritics: bool = False) -> dict[str, object]:
+        """Chấm nhanh 7 cấu hình hoặc chấm đủ 10 cấu hình và đối chiếu từng câu D1."""
+        store = runtime.ensure_ready()
+        if store.manifest.get("split") == "test":
+            raise HTTPException(status_code=403, detail="Tập Test chỉ được chấm bằng quy trình locked-test.")
+        label_candidates = {
+            "ext-vn-12": project_root / "labels" / "ext_vn12_eval.jsonl",
+            "public-vn-v1": project_root / "labels" / "public_vn_eval.jsonl",
+            "dev-v1": project_root / "labels" / "dev.jsonl",
+            "demo-smoke": project_root / "labels" / "sample_v01.jsonl",
+        }
+        lbl_path = label_candidates.get(store.version)
+        if lbl_path is None or not lbl_path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail=f"Chưa có tệp nhãn đánh giá cho chỉ mục '{store.version}'",
+            )
+        labels = load_labels_jsonl(lbl_path)
+        if not labels or any(label.split != store.manifest["split"] for label in labels):
+            raise HTTPException(status_code=422, detail="Bộ nhãn rỗng hoặc không cùng tập với chỉ mục.")
+        if no_diacritics:
+            labels = [
+                label.model_copy(update={"query": fold_vietnamese_ascii(label.query)}) for label in labels
+            ]
+        rows = []
+        cases = []
+        configs = ABLATION_CONFIG_IDS if full else ("A1", "A2", "A3", "B1", "C1", "C2", "D1")
+        for cid in configs:
+            cfg = runtime.configs.get(cid)
+            if cfg is None:
+                raise HTTPException(status_code=503, detail=f"Thiếu cấu hình {cid} để chấm điểm.")
+            q_scores = []
+            restored = unavailable = 0
+            for lbl in labels:
+                response = search_index(
+                    store, lbl.query, cfg, image_encoder=runtime.image_encoder,
+                    text_encoder=runtime.text_encoder, k=5,
+                )
+                restored += response.diacritics_status == "restored"
+                unavailable += response.diacritics_status == "unavailable"
+                q_scores.append(score_single_query(lbl, response))
+            agg = aggregate_scores(cid, store.manifest.get("split", "dev"), q_scores)
+            if full and cid == "D1":
+                for label, score in zip(labels, q_scores):
+                    cases.append({
+                        "qid": label.qid, "query": label.query, "kind": label.kind,
+                        "answers": [a.model_dump() for a in label.answers],
+                        "top1": {
+                            "vid": score.top1_vid, "start_ms": score.top1_start_ms,
+                            "end_ms": score.top1_end_ms, "anchors_ms": score.anchors_ms,
+                        } if score.top1_vid else None,
+                        "reason": score.diagnostic_reason, "r1_05": score.r1_05,
+                        "order1": score.order_at_1, "false_alarm": score.false_alarm,
+                    })
+            avg_ms = round(sum(s.elapsed_ms for s in q_scores) / max(1, len(q_scores)), 2)
+            rows.append(
+                {
+                    "config_id": cid,
+                    "description": cfg.description,
+                    "restored_queries": restored,
+                    "unavailable_queries": unavailable,
+                    "vr5": f"{agg.vr5_hits}/{agg.positive_queries}",
+                    "r5_05": f"{agg.r5_05_hits}/{agg.positive_queries}",
+                    "r1_05": f"{agg.r1_05_hits}/{agg.positive_queries}",
+                    "r5_07": f"{agg.r5_07_hits}/{agg.positive_queries}",
+                    "r1_07": f"{agg.r1_07_hits}/{agg.positive_queries}",
+                    "order1": f"{agg.order1_hits}/{agg.order_queries}" if agg.order_queries else "—",
+                    "false_alarm": f"{agg.false_alarms}/{agg.negative_queries}" if agg.negative_queries else "—",
+                    "false_rej": f"{agg.false_rejections}/{agg.positive_queries}",
+                    "avg_ms": avg_ms,
+                }
+            )
+        return {
+            "index": store.version,
+            "split": store.manifest["split"],
+            "label_file": lbl_path.name,
+            "no_diacritics": no_diacritics,
+            "total_queries": len(labels),
+            "rows": rows,
+            "d1_cases": cases,
+        }
+
+    @api.get("/api/similar/{frame_id}", response_model=list[SimilarFrameHit])
+    def api_similar(frame_id: int, k: int = 8) -> list[SimilarFrameHit]:
+        store = runtime.ensure_ready()
+        if k < 1 or k > 24:
+            raise HTTPException(status_code=422, detail="Tham số k phải nằm trong [1, 24]")
+        try:
+            return search_similar_frames(store, frame_id=frame_id, k=k)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.post("/api/refine", response_model=SearchResponse)
+    def api_refine(req: RefineRequest) -> SearchResponse:
+        store = runtime.ensure_ready()
+        if runtime.image_encoder is None:
+            raise HTTPException(status_code=503, detail="Bộ mã hóa truy vấn chưa sẵn sàng")
+        return refine_session_search(
+            store,
+            req,
+            runtime.default_config,
+            image_encoder=runtime.image_encoder,
+            text_encoder=runtime.text_encoder,
+        )
+
+    @api.get("/thumb/{version}/{rel_path:path}")
+    def serve_thumb(version: str, rel_path: str) -> FileResponse:
+        store = runtime.ensure_ready()
+        if version != store.version:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Phiên bản ảnh '{version}' không khớp chỉ mục đang gắn '{store.version}'",
+            )
+        candidates = [
+            runtime.index_dir / "thumbs" / rel_path,
+            runtime.data_root / "thumbs" / rel_path,
+        ]
+        resolved_thumb = resolve_or_fetch_thumb(
+            rel_path,
+            project_root=project_root,
+            local_candidates=candidates,
+        )
+        if resolved_thumb is not None:
+            return FileResponse(resolved_thumb, media_type="image/jpeg")
+
+        cache_placeholder = runtime.index_dir / ".placeholder_thumb.jpg"
+        if not cache_placeholder.is_file():
+            img = Image.new("RGB", (320, 180), color=(18, 56, 66))
+            img.save(cache_placeholder, format="JPEG", quality=80)
+        return FileResponse(cache_placeholder, media_type="image/jpeg")
+
+    @api.get("/media/{vid}")
+    def serve_media(vid: str) -> FileResponse:
+        store = runtime.ensure_ready()
+        vrec = store.videos.get(vid)
+        if vrec is None:
+            raise HTTPException(status_code=404, detail=f"Không tồn tại mã video '{vid}'")
+        try:
+            media_path = resolve_or_fetch_video(
+                vid,
+                project_root=project_root,
+                local_candidates=[runtime.data_root / vrec.rel_path],
+            )
+        except DriveMediaError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if media_path is None or not media_path.is_file():
+            raise HTTPException(status_code=404, detail=f"Chưa có tệp MP4 phát lại cho '{vid}'")
+        return FileResponse(media_path, media_type="video/mp4")
+
+    if (project_root / "configs" / "drive_media.json").is_file():
+        threading.Thread(
+            target=lambda: _safe_bg_thumbs(project_root),
+            name="sir-drive-thumbs-warmup",
+            daemon=True,
+        ).start()
+
+    return api
+
+
+def _safe_bg_thumbs(project_root: Path) -> None:
+    try:
+        ensure_thumbs_archive_cached(project_root)
+    except Exception:
+        pass
+
+
+def __getattr__(name: str) -> object:
+    if name == "app":
+        return create_app()
+    raise AttributeError(name)

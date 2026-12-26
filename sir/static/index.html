@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scene Intelligence Retrieval — Tìm đoạn video tiếng Việt</title>
+<style>
+  :root {
+    --bg: #f3f7f8;
+    --card: #ffffff;
+    --ink: #12272d;
+    --muted: #4f6970;
+    --teal: #0f766e;
+    --teal-dark: #0b2c35;
+    --warm: #c85a3b;
+    --line: #d4e2e4;
+    --indigo: #3b5bdb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--ink);
+  }
+  header {
+    background: var(--teal-dark); color: #fff; padding: 12px 22px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; }
+  .toolbar-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .toolbar-top select {
+    padding: 5px 9px; border-radius: 5px; border: 1px solid #30606d;
+    background: #133e4a; color: #fff; font-weight: 600; font-size: 0.82rem;
+  }
+  .badge {
+    font-size: 0.79rem; background: rgba(255,255,255,0.14);
+    padding: 4px 10px; border-radius: 999px; color: #9ee6dc; font-weight: 600;
+  }
+  main {
+    max-width: 1480px; margin: 14px auto; padding: 0 18px;
+    display: grid; grid-template-columns: 1.08fr 0.96fr; gap: 18px;
+  }
+  @media (max-width: 1020px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    min-width: 0; background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 15px; box-shadow: 0 1px 3px rgba(11,44,53,0.05);
+  }
+  .search-bar { display: flex; gap: 7px; margin-bottom: 8px; }
+  .search-bar input {
+    flex: 1; padding: 9px 12px; border: 1px solid #b6cbd0; border-radius: 6px;
+    font-size: 0.95rem;
+  }
+  button {
+    background: var(--teal); color: #fff; border: none; border-radius: 6px;
+    padding: 9px 13px; font-weight: 600; cursor: pointer; font-size: 0.86rem;
+  }
+  button.secondary { background: #e7f0f1; color: var(--teal-dark); }
+  button.accent { background: var(--indigo); color: #fff; }
+  button.warm { background: var(--warm); color: #fff; }
+  button.small { padding: 4px 9px; font-size: 0.77rem; }
+  .lab-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .drawer {
+    background: #f6fbfa; border: 1px solid #bddbd7; border-radius: 7px;
+    padding: 11px 13px; margin-bottom: 11px; font-size: 0.82rem; display: none;
+  }
+  .drawer.open { display: block; }
+  .param-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; margin-top: 8px;
+  }
+  .param-grid label { display: block; font-weight: 600; font-size: 0.77rem; color: #20454e; }
+  .param-grid input[type="number"] {
+    width: 100%; padding: 4px 7px; border: 1px solid #b8cdd1; border-radius: 4px; margin-top: 2px;
+  }
+  .toggle-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 9px; padding-top: 8px; border-top: 1px dashed #cde0e2; }
+  .toggle-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-weight: 600; }
+  .timing-bar {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px;
+    font-size: 0.76rem; color: var(--muted);
+  }
+  .timing-pill {
+    background: #eef4f5; border: 1px solid #d9e6e8; padding: 2px 7px; border-radius: 999px;
+  }
+  .diacritics-note {
+    flex-basis: 100%; color: var(--ink); font-size: 0.87rem; line-height: 1.5;
+    overflow-wrap: anywhere; border-left: 3px solid #0f766e; padding: 4px 9px;
+  }
+  .meta-line { font-size: 0.84rem; color: var(--muted); margin-bottom: 8px; }
+  .kbd-hint {
+    font-size: 0.75rem; color: var(--muted); background: #f0f6f7;
+    padding: 5px 9px; border-radius: 5px; margin-bottom: 9px;
+  }
+  .hit-card {
+    border: 1px solid var(--line); border-radius: 7px; padding: 11px;
+    margin-bottom: 10px; transition: border-color 0.15s;
+  }
+  .hit-card.active { border-color: var(--teal); background: #f8fcfb; box-shadow: 0 0 0 1px var(--teal); }
+  .hit-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+  .vote-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .vote-pill {
+    font-size: 0.72rem; font-family: "Cascadia Mono", Consolas, monospace;
+    background: #0d313a; color: #b9f3ea; padding: 2px 6px; border-radius: 4px;
+  }
+  .filmstrip { display: flex; gap: 6px; margin: 7px 0; overflow-x: auto; }
+  .filmstrip figure { margin: 0; text-align: center; font-size: 0.72rem; color: var(--muted); }
+  .filmstrip img {
+    width: 108px; height: 62px; object-fit: cover; border-radius: 4px;
+    border: 2px solid transparent;
+  }
+  .filmstrip figure.anchor img { border-color: var(--teal); }
+  .ev-tag {
+    display: inline-block; background: #edf4f5; color: #16424b;
+    padding: 2px 7px; border-radius: 4px; font-size: 0.76rem; margin: 2px 4px 2px 0;
+  }
+  .ev-tag.halo { background: #fdf2ec; color: #8c391e; }
+  video { width: 100%; border-radius: 6px; background: #000; max-height: 360px; }
+  .seek-status {
+    margin-top: 8px; padding: 8px 10px; border-radius: 5px;
+    background: #eef6f6; font-size: 0.83rem;
+  }
+  .context-nav { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .compare-panel {
+    margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); display: none;
+  }
+  .similar-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+  }
+  .similar-grid div { font-size: 0.74rem; cursor: pointer; }
+  .similar-grid img { width: 100%; height: 58px; object-fit: cover; border-radius: 4px; }
+  table.lab-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 8px; }
+  table.lab-table th { background: #0d313a; color: #fff; padding: 5px 7px; text-align: left; }
+  table.lab-table td { padding: 5px 7px; border-bottom: 1px solid #dce7e9; vertical-align: top; }
+  .bench-scroll { overflow-x: auto; margin: 6px 0 10px; }
+  .bench-scroll table { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bench-scroll .lab-table :is(th,td) { text-align: center; padding: 5px 4px; }
+  .bench-scroll .lab-table th { line-height: 1.3; }
+  .bench-scroll .lab-table th:first-child { position: sticky; left: 0; }
+  .bench-scroll .lab-table td:first-child { position: sticky; left: 0; background: #eef6f6; font-weight: 600; }
+  .bench-scroll tr:last-child { background: #dff3ee; color: var(--teal-dark); font-weight: 600; }
+  .bench-cases { max-height: 280px; overflow: auto; margin-top: 6px; }
+  .bench-case { padding: 9px 10px; margin-bottom: 5px; background: white; border-left: 3px solid var(--teal); }
+  .bench-case.miss { border-color: var(--warm); background: #fff8f5; }
+  .bench-case p { margin: 4px 0; color: var(--ink); }
+  .bench-case button { margin: 3px 4px 0 0; }
+  .ab-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .corpus-scroll { max-height: 280px; overflow-y: auto; border: 1px solid #dce7e9; border-radius: 5px; padding: 6px; margin-top: 6px; background: #fff; }
+  .corpus-item { padding: 4px 6px; border-bottom: 1px solid #eef4f5; cursor: pointer; font-size: 0.78rem; }
+  .corpus-item:hover { background: #eef8f6; }
+  @media (max-width: 640px) {
+    header { padding: 12px; }
+    header h1 { font-size: 1rem; }
+    .toolbar-top { width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr); }
+    .toolbar-top select { min-width: 0; width: 100%; }
+    .badge { grid-column: 1/-1; }
+    main { grid-template-columns: minmax(0,1fr); margin: 8px auto; padding: 0 8px; gap: 8px; }
+    .panel, .drawer { padding: 10px; }
+    .search-bar input { min-width: 0; }
+    .ab-cols { grid-template-columns: minmax(0,1fr); }
+    .param-grid, .similar-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .bench-case { overflow-wrap: anywhere; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scene Intelligence Retrieval · Tìm đoạn video tiếng Việt</h1>
+  <div class="toolbar-top">
+    <label style="font-size:0.79rem;color:#b8e5df">Chỉ mục:</label>
+    <select id="indexSelector" title="Đổi chỉ mục"></select>
+    <label style="font-size:0.79rem;color:#b8e5df">Cấu hình:</label>
+    <select id="configSelector" title="Chọn cấu hình A1..D1"></select>
+    <span class="badge" id="healthBadge">Đang kết nối...</span>
+    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#1b4d5c;color:#ffe0a3" title="Mở thư mục Google Drive chứa video">Google Drive</a>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <form class="search-bar" id="searchForm">
+      <input id="queryInput" type="text" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình bằng tiếng Việt có dấu hoặc không dấu…" required />
+      <button type="submit">Tìm đoạn</button>
+    </form>
+
+    <div class="lab-tabs">
+      <button type="button" class="secondary small" onclick="toggleDrawer('sandboxDrawer')">Tham số</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('abDrawer')">So sánh 2 cấu hình</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('benchDrawer')">Chấm A1–D1</button>
+      <button type="button" class="secondary small" onclick="openCorpusDrawer()">Xem dữ liệu kho</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('refineDrawer')">Lọc lượt 2</button>
+    </div>
+
+    <div class="drawer" id="sandboxDrawer">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Chỉnh tạm tham số trong phiên (không sửa tệp YAML)</strong>
+        <label><input type="checkbox" id="useSandboxChk" /> Áp dụng khi bấm Tìm đoạn</label>
+      </div>
+      <div class="param-grid">
+        <div><label>α_image (Ảnh)</label><input type="number" id="ovAlphaImg" step="0.1" min="0" max="5" value="2.0" /></div>
+        <div><label>α_asr (Lời BM25)</label><input type="number" id="ovAlphaAsr" step="0.1" min="0" max="5" value="1.0" /></div>
+        <div><label>α_ocr (Chữ BM25)</label><input type="number" id="ovAlphaOcr" step="0.1" min="0" max="5" value="1.0" /></div>
+        <div><label>α_asr_sem (Hybrid Sem)</label><input type="number" id="ovAlphaSem" step="0.05" min="0" max="5" value="0.65" /></div>
+        <div><label>Vành đai Halo ±ms</label><input type="number" id="ovHaloMs" step="1000" min="0" max="16000" value="4000" /></div>
+        <div><label>Trần giãn A→B (ms)</label><input type="number" id="ovMaxGap" step="1000" min="2000" max="90000" value="30000" /></div>
+      </div>
+      <div class="toggle-row">
+        <label><input type="checkbox" id="ovImg" checked /> Kênh Ảnh</label>
+        <label><input type="checkbox" id="ovAsr" checked /> Kênh Lời</label>
+        <label><input type="checkbox" id="ovOcr" checked /> Kênh Chữ</label>
+        <label><input type="checkbox" id="ovHybrid" checked /> Hybrid Sem</label>
+        <label><input type="checkbox" id="ovAdaptive" checked /> Trọng số CAIR</label>
+        <label><input type="checkbox" id="ovDiacritics" checked /> Tự thêm dấu tiếng Việt</label>
+        <label><input type="checkbox" id="ovDp" checked /> DANTE DP</label>
+        <label><input type="checkbox" id="ovC2" checked /> Chỉnh biên C2</label>
+        <label><input type="checkbox" id="ovClamp" checked /> Kẹp Shot</label>
+        <label><input type="checkbox" id="ovGroupShots" checked /> Ghép cảnh liên tiếp</label>
+        <label><input type="checkbox" id="ovRej" checked /> Từ chối D1</label>
+      </div>
+    </div>
+
+    <div class="drawer" id="abDrawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <strong>So sánh hai cấu hình trên cùng câu truy vấn:</strong>
+        <div>
+          Trái: <select id="abLeftSel"></select> &nbsp;vs&nbsp; Phải: <select id="abRightSel"></select>
+          <button type="button" class="accent small" id="runAbBtn" style="margin-left:6px">Chạy so sánh</button>
+        </div>
+      </div>
+      <div id="abOutput"></div>
+    </div>
+
+    <div class="drawer" id="benchDrawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <strong>So sánh 10 cấu hình A1–D1</strong>
+        <label><input type="checkbox" id="benchNoDiacritics" /> Chấm câu không dấu</label>
+        <button type="button" class="accent small" id="runBenchBtn">Chấm trên kho hiện tại</button>
+      </div>
+      <div id="benchOutput" aria-live="polite" style="margin-top:6px;color:var(--muted)">Chạy 10 cấu hình gốc và đối chiếu dự đoán D1 với nhãn.</div>
+    </div>
+
+    <div class="drawer" id="corpusDrawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <strong>Dữ liệu lời thoại và chữ đã trích theo từng video (bấm để phát)</strong>
+        <select id="corpusVidSel"></select>
+      </div>
+      <div id="corpusStats" style="margin-top:5px;color:var(--muted)"></div>
+      <div class="ab-cols">
+        <div>
+          <strong>Lời thoại (ASR):</strong>
+          <div class="corpus-scroll" id="corpusAsrList"></div>
+        </div>
+        <div>
+          <strong>Chữ trên hình (OCR):</strong>
+          <div class="corpus-scroll" id="corpusOcrList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer" id="refineDrawer">
+      <strong>Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
+      <input id="followupInput" type="text" style="width:100%;padding:6px 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px" placeholder="Nhập gợi ý bổ sung lượt 2..." />
+      <div style="margin-top:7px;display:flex;justify-content:space-between;align-items:center">
+        <span id="rocchioInfo">Khung mẫu: +0 thích / -0 loại</span>
+        <div>
+          <button type="button" class="secondary small" id="clearFeedbackBtn">Xóa mẫu</button>
+          <button type="button" class="small" id="runRefineBtn">Chạy tinh chỉnh (/api/refine)</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="demoAlertBox" style="display:none;background:#fdf3ee;border-left:4px solid #c85a3b;padding:10px 12px;border-radius:5px;margin-bottom:10px;font-size:0.85rem">
+      <strong>Chưa gắn chỉ mục:</strong>
+      <button type="button" class="small" id="mountDemoBtn" style="margin-left:8px">Gắn ngay kho mẫu</button>
+    </div>
+
+    <div id="demoChips" style="display:none;margin-bottom:9px;font-size:0.78rem">
+      <span style="color:#516b72;font-weight:600;margin-right:4px">Truy vấn mẫu:</span>
+      <span id="demoChipsList"></span>
+    </div>
+
+    <div class="kbd-hint">
+      Phím tắt: <code>J / ↓</code> đoạn kế · <code>K / ↑</code> đoạn trước · <code>Enter</code> phát · <code>[</code> 4s trước · <code>]</code> 4s sau · <code>C</code> so sánh cạnh nhau
+    </div>
+
+    <div class="meta-line" id="statusLine">Nhập câu mô tả tiếng Việt hoặc bấm một truy vấn mẫu.</div>
+    <div class="timing-bar" id="timingBar"></div>
+    <div id="resultsList"></div>
+  </section>
+
+  <section class="panel">
+    <video id="videoPlayer" controls preload="metadata"></video>
+    <div class="context-nav">
+      <button type="button" class="secondary small" id="peekBeforeBtn">Xem 4s trước ([)</button>
+      <button type="button" class="secondary small" id="replayCoreBtn">Phát lại đoạn</button>
+      <button type="button" class="secondary small" id="peekAfterBtn">Xem 4s sau (])</button>
+    </div>
+    <div class="seek-status" id="seekInfo">Chọn một kết quả bên trái để phát đúng khoảng thời gian.</div>
+
+    <div class="compare-panel" id="compareBox">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <strong style="font-size:0.88rem" id="compareTitle">So sánh cạnh nhau: —</strong>
+        <button type="button" class="secondary small" id="closeCompareBtn">Đóng</button>
+      </div>
+      <video id="comparePlayer" controls preload="metadata" style="max-height:240px"></video>
+    </div>
+
+    <div id="similarSection" style="margin-top:14px;display:none">
+      <strong style="font-size:0.88rem">Khung hình gần nhất trong kho:</strong>
+      <div class="similar-grid" id="similarGrid"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let stopTimerId = null;
+let compareTimerId = null;
+let activeEndSec = null;
+let currentHits = [];
+let selectedIdx = 0;
+let activeSegment = null;
+let posFrames = new Set();
+let negFrames = new Set();
+let configsDetail = {};
+
+const player = document.getElementById('videoPlayer');
+const comparePlayer = document.getElementById('comparePlayer');
+const seekInfo = document.getElementById('seekInfo');
+
+function fmtMs(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(s / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return `${m}:${r}`;
+}
+
+function toggleDrawer(id) {
+  const el = document.getElementById(id);
+  const wasOpen = el.classList.contains('open');
+  document.querySelectorAll('.drawer').forEach(d => { if (d.id !== id) d.classList.remove('open'); });
+  el.classList.toggle('open', !wasOpen);
+}
+
+function syncSandboxInputsFromConfig(cid) {
+  const c = configsDetail[cid];
+  if (!c) return;
+  document.getElementById('ovAlphaImg').value = c.alpha_image;
+  document.getElementById('ovAlphaAsr').value = c.alpha_asr;
+  document.getElementById('ovAlphaOcr').value = c.alpha_ocr;
+  document.getElementById('ovAlphaSem').value = c.alpha_asr_sem;
+  document.getElementById('ovHaloMs').value = c.halo_ms;
+  document.getElementById('ovMaxGap').value = c.max_event_gap_ms;
+  document.getElementById('ovImg').checked = c.enable_image;
+  document.getElementById('ovAsr').checked = c.enable_asr;
+  document.getElementById('ovOcr').checked = c.enable_ocr;
+  document.getElementById('ovHybrid').checked = c.enable_hybrid_asr;
+  document.getElementById('ovAdaptive').checked = c.adaptive_query_weights;
+  document.getElementById('ovDiacritics').checked = c.restore_diacritics;
+  document.getElementById('ovDp').checked = c.enable_temporal_dp;
+  document.getElementById('ovC2').checked = c.enable_boundary_refine;
+  document.getElementById('ovClamp').checked = c.clamp_shot_boundaries;
+  document.getElementById('ovGroupShots').checked = c.group_visual_shots;
+  document.getElementById('ovRej').checked = c.enable_rejection;
+}
+
+function collectOverrides() {
+  if (!document.getElementById('useSandboxChk').checked) return null;
+  return {
+    alpha_image: Number(document.getElementById('ovAlphaImg').value),
+    alpha_asr: Number(document.getElementById('ovAlphaAsr').value),
+    alpha_ocr: Number(document.getElementById('ovAlphaOcr').value),
+    alpha_asr_sem: Number(document.getElementById('ovAlphaSem').value),
+    halo_ms: Number(document.getElementById('ovHaloMs').value),
+    max_event_gap_ms: Number(document.getElementById('ovMaxGap').value),
+    enable_image: document.getElementById('ovImg').checked,
+    enable_asr: document.getElementById('ovAsr').checked,
+    enable_ocr: document.getElementById('ovOcr').checked,
+    enable_hybrid_asr: document.getElementById('ovHybrid').checked,
+    adaptive_query_weights: document.getElementById('ovAdaptive').checked,
+    restore_diacritics: document.getElementById('ovDiacritics').checked,
+    enable_temporal_dp: document.getElementById('ovDp').checked,
+    enable_boundary_refine: document.getElementById('ovC2').checked,
+    clamp_shot_boundaries: document.getElementById('ovClamp').checked,
+    group_visual_shots: document.getElementById('ovGroupShots').checked,
+    enable_rejection: document.getElementById('ovRej').checked,
+  };
+}
+
+function clearStopGuard() {
+  if (stopTimerId) { clearInterval(stopTimerId); stopTimerId = null; }
+  activeEndSec = null;
+}
+
+function playSegment(vid, startMs, endMs, anchorsMs, saveAsCore = true) {
+  clearStopGuard();
+  if (saveAsCore) activeSegment = { vid, startMs, endMs, anchorsMs };
+  const targetStart = Math.max(0, startMs) / 1000.0;
+  const targetEnd = Math.max(startMs + 500, endMs) / 1000.0;
+  activeEndSec = targetEnd;
+  const mediaUrl = `/media/${encodeURIComponent(vid)}`;
+
+  const doSeek = () => {
+    const onSeeked = () => {
+      player.removeEventListener('seeked', onSeeked);
+      const drift = Math.abs(player.currentTime - targetStart);
+      const okBadge = drift <= 0.5 ? 'ĐẠT (≤ 0,5s)' : 'LỆCH (> 0,5s)';
+      const anchorTxt = (anchorsMs || []).map(fmtMs).join(' → ');
+      seekInfo.innerHTML = `Đang phát <strong>${vid}</strong> [${fmtMs(startMs)} – ${fmtMs(endMs)}) · Neo: <strong>${anchorTxt || '-'}</strong> · Sai số tua thực tế: <strong>${drift.toFixed(3)}s (${okBadge})</strong>`;
+      player.play().catch(() => {});
+      stopTimerId = setInterval(() => {
+        if (activeEndSec !== null && player.currentTime >= activeEndSec) {
+          player.pause();
+          clearStopGuard();
+        }
+      }, 80);
+    };
+    player.addEventListener('seeked', onSeeked);
+    player.currentTime = targetStart;
+  };
+
+  if (!player.src.endsWith(mediaUrl)) {
+    player.src = mediaUrl;
+    player.addEventListener('loadedmetadata', doSeek, { once: true });
+  } else {
+    doSeek();
+  }
+}
+
+function pinToCompare(hit) {
+  if (!hit) return;
+  if (compareTimerId) { clearInterval(compareTimerId); compareTimerId = null; }
+  const box = document.getElementById('compareBox');
+  box.style.display = 'block';
+  document.getElementById('compareTitle').textContent = `Đối chiếu cạnh nhau: #${hit.rank} · ${hit.vid} [${fmtMs(hit.start_ms)} – ${fmtMs(hit.end_ms)})`;
+  const url = `/media/${encodeURIComponent(hit.vid)}`;
+  const startS = hit.start_ms / 1000.0;
+  const endS = hit.end_ms / 1000.0;
+  const seekCmp = () => {
+    comparePlayer.currentTime = startS;
+    comparePlayer.play().catch(() => {});
+    compareTimerId = setInterval(() => {
+      if (comparePlayer.currentTime >= endS) { comparePlayer.pause(); clearInterval(compareTimerId); compareTimerId = null; }
+    }, 80);
+  };
+  if (!comparePlayer.src.endsWith(url)) {
+    comparePlayer.src = url;
+    comparePlayer.addEventListener('loadedmetadata', seekCmp, { once: true });
+  } else {
+    seekCmp();
+  }
+}
+
+document.getElementById('closeCompareBtn').onclick = () => {
+  if (compareTimerId) { clearInterval(compareTimerId); compareTimerId = null; }
+  comparePlayer.pause();
+  document.getElementById('compareBox').style.display = 'none';
+};
+
+document.getElementById('peekBeforeBtn').onclick = () => {
+  if (!activeSegment) return;
+  const s = Math.max(0, activeSegment.startMs - 4000);
+  playSegment(activeSegment.vid, s, activeSegment.startMs, activeSegment.anchorsMs, false);
+};
+document.getElementById('replayCoreBtn').onclick = () => {
+  if (!activeSegment) return;
+  playSegment(activeSegment.vid, activeSegment.startMs, activeSegment.endMs, activeSegment.anchorsMs, true);
+};
+document.getElementById('peekAfterBtn').onclick = () => {
+  if (!activeSegment) return;
+  playSegment(activeSegment.vid, activeSegment.endMs, activeSegment.endMs + 4000, activeSegment.anchorsMs, false);
+};
+
+async function loadSimilar(frameId) {
+  if (frameId === null || frameId === undefined) return;
+  const res = await fetch(`/api/similar/${frameId}?k=8`);
+  if (!res.ok) return;
+  const items = await res.json();
+  const sec = document.getElementById('similarSection');
+  const grid = document.getElementById('similarGrid');
+  grid.innerHTML = '';
+  items.forEach(it => {
+    const d = document.createElement('div');
+    d.innerHTML = `<img src="${it.thumb}" alt="${it.vid}"/><div><strong>${it.vid}</strong> · ${fmtMs(it.pts_ms)} (${it.cosine})</div>`;
+    d.onclick = () => playSegment(it.vid, Math.max(0, it.pts_ms - 2000), it.pts_ms + 4000, [it.pts_ms]);
+    grid.appendChild(d);
+  });
+  sec.style.display = items.length ? 'block' : 'none';
+}
+
+function updateRocchioLabel() {
+  document.getElementById('rocchioInfo').textContent = `Khung mẫu: +${posFrames.size} thích / -${negFrames.size} loại`;
+}
+
+function highlightSelection(newIdx) {
+  if (!currentHits.length) return;
+  selectedIdx = Math.max(0, Math.min(currentHits.length - 1, newIdx));
+  document.querySelectorAll('.hit-card').forEach((el, i) => {
+    el.classList.toggle('active', i === selectedIdx);
+  });
+}
+
+function escapeText(value) {
+  const span = document.createElement('span');
+  span.textContent = value;
+  return span.innerHTML;
+}
+
+function renderTimingsAndWeights(data) {
+  const bar = document.getElementById('timingBar');
+  const t = data.timings || {};
+  const w = data.effective_weights || {};
+  bar.innerHTML = `
+    <span class="timing-pill">Cấu hình: <strong>${data.config_id}</strong></span>
+    <span class="timing-pill">Trọng số α: Img=${w.image ?? '-'} · ASR=${w.asr ?? '-'} · OCR=${w.ocr ?? '-'} · Sem=${w.asr_sem ?? '-'}</span>
+    <span class="timing-pill">Ảnh mmap: <strong>${t.image_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">FTS5 BM25: <strong>${t.fts5_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Hybrid Sem: <strong>${t.hybrid_asr_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">RRF+DANTE+C2: <strong>${t.fusion_dp_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Tổng: <strong>${data.elapsed_ms} ms</strong></span>
+  `;
+  if (data.diacritics_status === 'restored' || data.diacritics_status === 'unavailable') {
+    const note = document.createElement('div');
+    note.className = 'diacritics-note';
+    note.textContent = data.diacritics_status === 'restored'
+      ? `Đã thêm dấu (${t.diacritics_ms} ms) · ${data.restored_clauses.join(' → ')}`
+      : 'Mô hình thêm dấu chưa sẵn sàng. Hệ thống đã tìm bằng câu gốc.';
+    bar.appendChild(note);
+  }
+}
+
+function renderResponse(data) {
+  const line = document.getElementById('statusLine');
+  const list = document.getElementById('resultsList');
+  list.innerHTML = '';
+  currentHits = data.hits || [];
+  selectedIdx = 0;
+  renderTimingsAndWeights(data);
+
+  if (data.status === 'no_match') {
+    line.innerHTML = `Kết quả [<code>${data.config_id}</code>]: <strong>no_match (Từ chối trả kết quả)</strong> · Lý do chẩn đoán: <code>${data.diagnostic_reason}</code> · Top video trước cổng: <code>${(data.pre_gate_top_videos || []).join(', ') || '—'}</code>`;
+    return;
+  }
+  line.innerHTML = `Tìm thấy <strong>${data.hits.length}</strong> đoạn · Cấu hình <code>${data.config_id}</code> · Chỉ mục <code>${data.index}</code> · Tách vế: <strong>${escapeText(data.clauses.join(' → '))}</strong>`;
+
+  data.hits.forEach((h, idx) => {
+    const card = document.createElement('div');
+    card.className = 'hit-card' + (idx === 0 ? ' active' : '');
+    const votesHtml = (h.channel_votes || []).map(vt => {
+      if (vt.channel === 'SCENE_OCR') {
+        return `<span class="vote-pill" title="Các cảnh liền nhau cùng khớp hình ảnh và chữ trên hình">Ảnh và chữ · ${vt.raw_score.toFixed(1)} giây ngoài cửa sổ gốc (+${vt.rrf_score.toFixed(4)})</span>`;
+      }
+      const hMark = vt.in_halo ? '±4s' : '';
+      return `<span class="vote-pill" title="raw=${vt.raw_score}, α=${vt.alpha}">${vt.channel}${hMark} #${vt.rank} (+${vt.rrf_score.toFixed(4)})</span>`;
+    }).join('');
+    const stripHtml = (h.filmstrip || []).map(f => {
+      const lbl = f.role === 'before' ? 'Trước (-4s)' : (f.role === 'after' ? 'Sau (+4s)' : 'Neo khớp');
+      return `<figure class="${f.role}"><img src="${f.thumb}" alt="${lbl}"/><figcaption>${lbl} · ${fmtMs(f.pts_ms)}</figcaption></figure>`;
+    }).join('');
+    const evHtml = (h.evidence || []).map(ev => {
+      const cls = ev.in_halo ? 'ev-tag halo' : 'ev-tag';
+      const haloLbl = ev.in_halo ? ' (±4s halo)' : '';
+      return `<span class="${cls}"><strong>${ev.kind}${haloLbl}:</strong> ${escapeText(ev.snippet || fmtMs(ev.at_ms))}</span>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="hit-head">
+        <strong>#${h.rank} · Video ${h.vid} [${fmtMs(h.start_ms)} – ${fmtMs(h.end_ms)})</strong>
+        <span style="font-size:0.81rem;color:#0f766e;font-weight:700">Σ RRF: ${h.score.toFixed(4)}</span>
+      </div>
+      <div class="vote-row">${votesHtml}</div>
+      <div class="filmstrip">${stripHtml}</div>
+      <div style="margin-bottom:8px">${evHtml}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="small" data-act="play">Phát đoạn này</button>
+        <button type="button" class="secondary small" data-act="cmp">So sánh cạnh nhau (C)</button>
+        <button type="button" class="secondary small" data-act="sim">Tìm cảnh tương tự</button>
+        <button type="button" class="secondary small" data-act="pos">+ Giống cảnh cần tìm</button>
+        <button type="button" class="secondary small" data-act="neg">- Loại cảnh này</button>
+      </div>
+    `;
+    card.onclick = () => highlightSelection(idx);
+    card.querySelector('[data-act="play"]').onclick = (ev) => { ev.stopPropagation(); highlightSelection(idx); playSegment(h.vid, h.start_ms, h.end_ms, h.anchors_ms); };
+    card.querySelector('[data-act="cmp"]').onclick = (ev) => { ev.stopPropagation(); pinToCompare(h); };
+    card.querySelector('[data-act="sim"]').onclick = (ev) => { ev.stopPropagation(); loadSimilar(h.anchor_frame_id); };
+    card.querySelector('[data-act="pos"]').onclick = (ev) => { ev.stopPropagation(); if (h.anchor_frame_id != null) { posFrames.add(h.anchor_frame_id); updateRocchioLabel(); } };
+    card.querySelector('[data-act="neg"]').onclick = (ev) => { ev.stopPropagation(); if (h.anchor_frame_id != null) { negFrames.add(h.anchor_frame_id); updateRocchioLabel(); } };
+    list.appendChild(card);
+  });
+}
+
+// --- A/B CONFIG COMPARE ---
+document.getElementById('runAbBtn').onclick = async () => {
+  const q = document.getElementById('queryInput').value.trim();
+  const out = document.getElementById('abOutput');
+  if (!q) { out.innerHTML = '<p style="color:#c85a3b">Hãy nhập câu truy vấn vào ô tìm kiếm trước!</p>'; return; }
+  out.innerHTML = 'Đang chạy đối chứng song song...';
+  const leftId = document.getElementById('abLeftSel').value;
+  const rightId = document.getElementById('abRightSel').value;
+  const res = await fetch('/api/ab-compare', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ query: q, left_config_id: leftId, right_config_id: rightId, right_overrides: collectOverrides(), k: 5 })
+  });
+  const data = await res.json();
+  if (!res.ok) { out.textContent = data.detail || 'Lỗi so sánh'; return; }
+
+  const fmtSide = (resp) => {
+    if (resp.status === 'no_match') return `<div><code>no_match</code> (${resp.diagnostic_reason}) · ${resp.elapsed_ms} ms</div>`;
+    return resp.hits.slice(0, 3).map(h =>
+      `<div class="corpus-item" onclick="playSegment('${h.vid}',${h.start_ms},${h.end_ms},[${(h.anchors_ms||[]).join(',')}])">
+        <strong>#${h.rank} ${h.vid}</strong> [${fmtMs(h.start_ms)}–${fmtMs(h.end_ms)}) · Điểm ${h.score.toFixed(4)}
+      </div>`
+    ).join('');
+  };
+
+  out.innerHTML = `
+    <ul style="margin:6px 0 8px 18px;padding:0;color:#0b2c35">
+      ${data.diff_summary.map(s => `<li>${s}</li>`).join('')}
+    </ul>
+    <div class="ab-cols">
+      <div style="background:#fff;padding:8px;border:1px solid #d4e2e4;border-radius:5px">
+        <strong>Nhánh Trái: ${data.left.config_id} (${data.left.elapsed_ms} ms)</strong>
+        ${fmtSide(data.left)}
+      </div>
+      <div style="background:#fff;padding:8px;border:1px solid #0f766e;border-radius:5px">
+        <strong>Nhánh Phải: ${data.right.config_id} (${data.right.elapsed_ms} ms)</strong>
+        ${fmtSide(data.right)}
+      </div>
+    </div>
+  `;
+};
+
+// --- LIVE ABLATION BENCHMARK ---
+function renderBenchmark(out, data) {
+  out.replaceChildren();
+  const summary = document.createElement('div');
+  const d1 = data.rows.find(row => row.config_id === 'D1');
+  summary.textContent = `${data.index} · ${data.total_queries} câu · ${data.label_file}` +
+    (data.no_diacritics ? ` · Không dấu · D1 đã thêm dấu cho ${d1.restored_queries}/${data.total_queries} câu` : ' · Câu gốc') +
+    (d1.unavailable_queries ? ` · ${d1.unavailable_queries} câu D1 thiếu mô hình thêm dấu` : '') +
+    (data.split === 'ext' ? ' · Khảo sát ngoài miền, không dùng để nghiệm thu.' : '');
+  const scroll = document.createElement('div');
+  scroll.className = 'bench-scroll';
+  scroll.innerHTML = `<table class="lab-table">
+    <thead><tr><th>Mã</th><th>VR@5</th><th>R@5<br>≥0,5</th><th>R@1<br>≥0,5</th><th>R@5<br>≥0,7</th><th>R@1<br>≥0,7</th><th>Order@1</th><th>Báo<br>nhầm</th><th>Từ chối<br>nhầm</th><th>TB<br>(ms)</th></tr></thead>
+    <tbody></tbody></table>`;
+  const body = scroll.querySelector('tbody');
+  for (const row of data.rows) {
+    const tr = body.insertRow();
+    tr.title = row.description;
+    for (const k of ['config_id','vr5','r5_05','r1_05','r5_07','r1_07','order1','false_alarm','false_rej','avg_ms']) {
+      tr.insertCell().textContent = row[k];
+    }
+  }
+  out.append(summary, scroll);
+  const cases = document.createElement('div');
+  cases.className = 'bench-cases';
+  const filter = document.createElement('label');
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  const missed = c => c.false_alarm === 1 || c.r1_05 === 0 || c.order1 === 0;
+  const errorCount = data.d1_cases.filter(missed).length;
+  checkbox.checked = errorCount > 0;
+  filter.append(checkbox, ` Chỉ xem câu D1 chưa đạt (${errorCount}/${data.total_queries})`);
+  const drawCases = () => {
+    cases.replaceChildren();
+    for (const c of data.d1_cases) {
+      if (checkbox.checked && !missed(c)) continue;
+      const item = document.createElement('div');
+      item.className = 'bench-case' + (missed(c) ? ' miss' : '');
+      const verdict = c.false_alarm === 1 ? 'Báo nhầm' : c.false_alarm === 0 ? 'Từ chối đúng' :
+        !c.top1 ? 'Từ chối nhầm' : !c.r1_05 ? 'Top 1 chưa khớp' : c.order1 === 0 ? 'Sai mốc sự kiện' : 'Đạt';
+      const title = document.createElement('strong');
+      title.textContent = `${c.qid} · ${verdict}`;
+      const query = document.createElement('p');
+      query.textContent = c.query;
+      item.append(title, query);
+      const clipButton = (label, clip, style) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'small ' + style;
+        button.textContent = `${label} · ${clip.vid} · ${(clip.start_ms/1000).toFixed(1)}–${(clip.end_ms/1000).toFixed(1)} s`;
+        button.onclick = () => playSegment(clip.vid, clip.start_ms, clip.end_ms, clip.anchors_ms || []);
+        item.append(button);
+      };
+      if (c.top1) clipButton('D1', c.top1, '');
+      else item.append(document.createTextNode('D1 · ' + c.reason + ' '));
+      c.answers.forEach((clip, i) => clipButton('Nhãn ' + (i + 1), clip, 'secondary'));
+      cases.append(item);
+    }
+  };
+  checkbox.onchange = drawCases;
+  drawCases();
+  out.append(filter, cases);
+}
+
+document.getElementById('runBenchBtn').onclick = async () => {
+  const out = document.getElementById('benchOutput');
+  const btn = document.getElementById('runBenchBtn');
+  const selector = document.getElementById('indexSelector');
+  const variant = document.getElementById('benchNoDiacritics');
+  btn.disabled = selector.disabled = variant.disabled = true;
+  out.textContent = 'Đang chấm 10 cấu hình A1–D1…';
+  try {
+    const res = await fetch(`/api/quick-benchmark?full=true&no_diacritics=${variant.checked}`, {method: 'POST'});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Không thể chấm trên kho này.');
+    renderBenchmark(out, data);
+  } catch (err) {
+    out.textContent = err.message;
+  } finally {
+    btn.disabled = selector.disabled = variant.disabled = false;
+  }
+};
+
+// --- CORPUS INSPECTOR ---
+async function loadCorpusVid(vid = '') {
+  const res = await fetch(`/api/corpus?vid=${encodeURIComponent(vid)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  const sel = document.getElementById('corpusVidSel');
+  if (!sel.options.length || vid === '') {
+    sel.innerHTML = '';
+    data.videos.forEach(v => {
+      const o = document.createElement('option');
+      o.value = v.vid;
+      o.textContent = `${v.vid} (${Math.round(v.duration_ms/1000)}s · ${v.shots} shots · ${v.asr_count} ASR · ${v.ocr_count} OCR)`;
+      if (v.vid === data.selected_vid) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+  const curV = data.videos.find(v => v.vid === data.selected_vid);
+  document.getElementById('corpusStats').textContent = curV
+    ? `Nguồn: ${curV.rights} | Nhóm nguồn: ${curV.source_group} | Số khung: ${curV.frames} | Vết cắt cảnh PySceneDetect: ${curV.shots}`
+    : '';
+
+  const asrBox = document.getElementById('corpusAsrList');
+  asrBox.innerHTML = data.asr.map(a =>
+    `<div class="corpus-item" onclick="playSegment('${data.selected_vid}',${a.start_ms},${a.end_ms},[${a.start_ms}])">
+      <code>[${fmtMs(a.start_ms)}–${fmtMs(a.end_ms)})</code> ${a.text}
+    </div>`
+  ).join('') || '<div style="padding:6px;color:#888">Không có lời thoại ASR</div>';
+
+  const ocrBox = document.getElementById('corpusOcrList');
+  ocrBox.innerHTML = data.ocr.map(o =>
+    `<div class="corpus-item" onclick="playSegment('${data.selected_vid}',${o.start_ms},${Math.max(o.end_ms, o.start_ms+3000)},[${o.start_ms}])">
+      <code>[${fmtMs(o.start_ms)}–${fmtMs(o.end_ms)})</code> <strong>${o.text}</strong> <span style="color:#6b838a">(${o.conf})</span>
+    </div>`
+  ).join('') || '<div style="padding:6px;color:#888">Không có chữ OCR</div>';
+}
+
+function openCorpusDrawer() {
+  toggleDrawer('corpusDrawer');
+  if (document.getElementById('corpusDrawer').classList.contains('open')) {
+    loadCorpusVid('');
+  }
+}
+document.getElementById('corpusVidSel').onchange = (e) => loadCorpusVid(e.target.value);
+
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') return;
+  if (!currentHits.length) return;
+  if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); highlightSelection(selectedIdx + 1); }
+  else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); highlightSelection(selectedIdx - 1); }
+  else if (e.key === 'Enter') { e.preventDefault(); const h = currentHits[selectedIdx]; playSegment(h.vid, h.start_ms, h.end_ms, h.anchors_ms); }
+  else if (e.key.toLowerCase() === 'c') { e.preventDefault(); pinToCompare(currentHits[selectedIdx]); }
+  else if (e.key === '[') { e.preventDefault(); document.getElementById('peekBeforeBtn').click(); }
+  else if (e.key === ']') { e.preventDefault(); document.getElementById('peekAfterBtn').click(); }
+});
+
+document.getElementById('searchForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = document.getElementById('queryInput').value.trim();
+  if (!q) return;
+  const cid = document.getElementById('configSelector').value || null;
+  const res = await fetch('/api/search', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ query: q, k: 5, config_id: cid, overrides: collectOverrides() })
+  });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('statusLine').textContent = data.detail || 'Lỗi dịch vụ'; return; }
+  renderResponse(data);
+};
+
+document.getElementById('configSelector').onchange = (e) => {
+  syncSandboxInputsFromConfig(e.target.value);
+  if (document.getElementById('queryInput').value.trim()) {
+    document.getElementById('searchForm').requestSubmit();
+  }
+};
+
+document.getElementById('indexSelector').onchange = async (e) => {
+  const target = e.target.value;
+  if (!target) return;
+  document.getElementById('healthBadge').textContent = `Đang chuyển sang ${target}...`;
+  const r = await fetch('/api/switch-index', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ index_name: target })
+  });
+  if (r.ok) {
+    document.getElementById('benchOutput').textContent = 'Chấm lại để đối chiếu trên kho vừa chọn.';
+    currentHits = [];
+    activeSegment = null;
+    clearStopGuard();
+    document.getElementById('closeCompareBtn').click();
+    for (const video of [player, comparePlayer]) {
+      video.pause(); video.removeAttribute('src'); video.load();
+    }
+    document.getElementById('similarSection').style.display = 'none';
+    document.getElementById('abOutput').replaceChildren();
+    seekInfo.textContent = 'Chọn một đoạn để phát từ kho vừa mở.';
+    document.getElementById('statusLine').textContent = 'Đã đổi kho. Hãy tìm lại trên chỉ mục mới.';
+    posFrames.clear(); negFrames.clear(); updateRocchioLabel();
+    document.getElementById('resultsList').innerHTML = '';
+    document.getElementById('timingBar').innerHTML = '';
+    await refreshHealth();
+    if (document.getElementById('corpusDrawer').classList.contains('open')) loadCorpusVid('');
+  }
+};
+
+document.getElementById('runRefineBtn').onclick = async () => {
+  const baseQ = document.getElementById('queryInput').value.trim();
+  if (!baseQ) return;
+  const followQ = document.getElementById('followupInput').value.trim();
+  const res = await fetch('/api/refine', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      base_query: baseQ, followup_query: followQ,
+      positive_frame_ids: Array.from(posFrames), negative_frame_ids: Array.from(negFrames), k: 5
+    })
+  });
+  const data = await res.json();
+  if (res.ok) renderResponse(data);
+};
+
+document.getElementById('clearFeedbackBtn').onclick = () => {
+  posFrames.clear(); negFrames.clear(); updateRocchioLabel();
+};
+
+function trySample(qText) {
+  document.getElementById('queryInput').value = qText;
+  document.getElementById('searchForm').requestSubmit();
+}
+
+async function refreshHealth() {
+  const badge = document.getElementById('healthBadge');
+  const alertBox = document.getElementById('demoAlertBox');
+  const chips = document.getElementById('demoChips');
+  try {
+    const r = await fetch('/health');
+    if (r.ok) {
+      const h = await r.json();
+      configsDetail = h.configs_detail || {};
+      badge.textContent = `${h.index} · ${h.counts.videos || 0} video · ${h.counts.asr || 0} ASR · ${h.counts.ocr || 0} OCR`;
+      const dBadge = document.getElementById('driveBadge');
+      if (dBadge && h.drive_media && h.drive_media.configured) {
+        dBadge.style.display = 'inline-block';
+        dBadge.href = h.drive_media.folder_url || '#';
+        dBadge.textContent = `Drive (${h.drive_media.cached_video_count}/${h.drive_media.total_drive_videos} video)`;
+      }
+      alertBox.style.display = 'none';
+
+      // Populate index selector
+      const iSel = document.getElementById('indexSelector');
+      iSel.innerHTML = '';
+      (h.available_indexes || [h.index]).forEach(ix => {
+        const o = document.createElement('option');
+        o.value = ix; o.textContent = ix;
+        if (ix === h.index) o.selected = true;
+        iSel.appendChild(o);
+      });
+
+      // Populate config selectors
+      const cSel = document.getElementById('configSelector');
+      const abL = document.getElementById('abLeftSel');
+      const abR = document.getElementById('abRightSel');
+      const prevCfg = cSel.value || h.default_config;
+      cSel.innerHTML = ''; abL.innerHTML = ''; abR.innerHTML = '';
+      (h.available_configs || []).forEach(cid => {
+        const desc = configsDetail[cid] ? configsDetail[cid].description.split('(')[0].trim() : cid;
+        const opt1 = new Option(`${cid} · ${desc.slice(0, 34)}`, cid, false, cid === prevCfg);
+        const opt2 = new Option(cid, cid, false, cid === 'A1');
+        const opt3 = new Option(cid, cid, false, cid === 'D1');
+        cSel.add(opt1); abL.add(opt2); abR.add(opt3);
+      });
+      syncSandboxInputsFromConfig(cSel.value);
+
+      const sq = await fetch('/api/sample-queries');
+      if (sq.ok) {
+        const items = await sq.json();
+        const box = document.getElementById('demoChipsList');
+        box.innerHTML = '';
+        items.forEach(it => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'secondary small';
+          b.style.margin = '2px 4px 2px 0';
+          b.textContent = it.label;
+          b.onclick = () => trySample(it.query);
+          box.appendChild(b);
+        });
+        chips.style.display = items.length ? 'block' : 'none';
+      }
+    } else {
+      badge.textContent = 'Chưa gắn chỉ mục (HTTP 503)';
+      alertBox.style.display = 'block';
+      chips.style.display = 'none';
+    }
+  } catch (_) {}
+}
+
+document.getElementById('mountDemoBtn').onclick = async () => {
+  const r = await fetch('/api/bootstrap-demo', { method: 'POST' });
+  if (r.ok) await refreshHealth();
+};
+
+refreshHealth();
+</script>
+</body>
+</html>

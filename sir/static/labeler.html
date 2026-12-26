@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>SIR Labeling Studio — Gán nhãn 120 câu & Kiểm chéo 48h</title>
+<style>
+  :root { --ink:#12282e; --teal:#0f766e; --dark:#0b2c35; --bg:#f4f8f8; --line:#d5e3e5; --warn:#c85a3b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header {
+    background:var(--dark); color:#fff; padding:12px 20px;
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+  }
+  header h1 { margin:0; font-size:1.05rem; }
+  .layout {
+    display:grid; grid-template-columns:290px 1fr 390px; gap:14px;
+    max-width:1520px; margin:14px auto; padding:0 14px;
+  }
+  @media (max-width:1150px) { .layout { grid-template-columns:1fr; } }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .slot-list { max-height:76vh; overflow-y:auto; display:flex; flex-direction:column; gap:5px; }
+  .slot-item {
+    padding:8px 10px; border:1px solid var(--line); border-radius:6px; cursor:pointer;
+    font-size:0.83rem; display:flex; justify-content:space-between; align-items:center;
+  }
+  .slot-item.active { border-color:var(--teal); background:#eef8f6; font-weight:700; }
+  .slot-item .done { color:var(--teal); font-weight:700; }
+  .slot-item .wait { color:#8b9fa4; }
+  video { width:100%; background:#000; border-radius:6px; max-height:430px; }
+  .kbd-bar {
+    display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; padding:9px;
+    background:#eff6f6; border-radius:6px; font-size:0.8rem;
+  }
+  button {
+    background:var(--teal); color:#fff; border:none; border-radius:5px;
+    padding:7px 11px; font-weight:600; cursor:pointer; font-size:0.82rem;
+  }
+  button.sec { background:#e6f0f1; color:var(--dark); }
+  button.warn { background:var(--warn); }
+  input, select, textarea {
+    width:100%; padding:7px 9px; border:1px solid #b8cdd1; border-radius:5px;
+    font-size:0.88rem; font-family:inherit;
+  }
+  label { display:block; font-size:0.8rem; font-weight:700; margin:8px 0 3px 0; color:#23464f; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .script-hint {
+    background:#fdf6f1; border-left:3px solid var(--warn); padding:8px 10px;
+    font-size:0.81rem; margin-bottom:10px; border-radius:0 5px 5px 0;
+  }
+  .status-msg { margin-top:8px; font-size:0.84rem; font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIR Labeling Studio · Gán nhãn chuẩn [start_ms, end_ms) khớp 100% Sổ Excel</h1>
+  <div style="display:flex;gap:10px;align-items:center">
+    <select id="modeSelect" style="width:auto;font-weight:700">
+      <option value="dev">Tập Dev (48 câu → labels/dev.jsonl)</option>
+      <option value="test">Tập Test (72 câu → labels/test.jsonl)</option>
+      <option value="relabel_48h">Gán lại mù sau 48h (20 câu → labels/relabel_48h.jsonl)</option>
+    </select>
+    <span id="progressBadge" style="font-size:0.84rem;color:#9ee6dc">0 / 48</span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="panel">
+    <strong style="font-size:0.88rem;display:block;margin-bottom:8px">Danh sách mã câu (Sổ Excel)</strong>
+    <div class="slot-list" id="slotList"></div>
+  </aside>
+
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <strong id="vidHeader">Video đang mở: —</strong>
+        <span id="clockMs" style="margin-left:12px;font-family:monospace;color:var(--teal);font-weight:700">0 ms</span>
+      </div>
+      <select id="videoSelect" style="width:170px"></select>
+    </div>
+    <video id="player" controls preload="metadata"></video>
+
+    <div class="kbd-bar">
+      <button type="button" class="sec" onclick="markTime('startInput')">[I] Đặt start_ms</button>
+      <button type="button" class="sec" onclick="markTime('endInput')">[O] Đặt end_ms</button>
+      <button type="button" class="sec" onclick="markTime('ev1s')">[1] Đầu vế A</button>
+      <button type="button" class="sec" onclick="markTime('ev1e')">[2] Cuối vế A</button>
+      <button type="button" class="sec" onclick="markTime('ev2s')">[3] Đầu vế B</button>
+      <button type="button" class="sec" onclick="markTime('ev2e')">[4] Cuối vế B</button>
+      <button type="button" onclick="previewSpan()">Phát thử [start, end)</button>
+    </div>
+    <div id="scriptBox" class="script-hint">Chọn một mã câu bên trái để xem kịch bản gợi ý và hướng dẫn viết câu hỏi.</div>
+  </section>
+
+  <section class="panel">
+    <div id="slotTitle" style="font-weight:800;font-size:1rem;color:var(--dark)">—</div>
+    <div id="slotRule" style="font-size:0.8rem;color:#526c73;margin-bottom:8px">—</div>
+
+    <label>Câu truy vấn tiếng Việt (query)</label>
+    <textarea id="queryText" rows="2" placeholder="Nhập câu hỏi tự nhiên bằng tiếng Việt..."></textarea>
+
+    <div id="answerSection">
+      <label>Mã video đáp án (vid)</label>
+      <input id="ansVid" type="text" placeholder="V01" />
+
+      <div class="row2">
+        <div><label>start_ms (bao gồm)</label><input id="startInput" type="number" min="0" step="100" /></div>
+        <div><label>end_ms (loại trừ)</label><input id="endInput" type="number" min="100" step="100" /></div>
+      </div>
+
+      <div id="eventsBox">
+        <div class="row2">
+          <div><label>Vế A: evA_start_ms</label><input id="ev1s" type="number" min="0" step="100" /></div>
+          <div><label>Vế A: evA_end_ms</label><input id="ev1e" type="number" min="0" step="100" /></div>
+        </div>
+        <div class="row2">
+          <div><label>Vế B: evB_start_ms</label><input id="ev2s" type="number" min="0" step="100" /></div>
+          <div><label>Vế B: evB_end_ms</label><input id="ev2e" type="number" min="0" step="100" /></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:8px">
+      <button type="button" onclick="saveCurrent()" style="flex:1">Lưu chuẩn JSONL (Ctrl+S)</button>
+      <button type="button" class="sec" onclick="stepSlot(1)">Câu tiếp →</button>
+    </div>
+    <div class="status-msg" id="saveStatus"></div>
+  </section>
+</div>
+
+<script>
+let state = { slots: [], scenes: {}, mode: 'dev' };
+let activeIdx = 0;
+let previewTimer = null;
+const player = document.getElementById('player');
+
+player.addEventListener('timeupdate', () => {
+  document.getElementById('clockMs').textContent = `${Math.round(player.currentTime * 1000)} ms`;
+});
+
+async function loadMode(mode) {
+  const res = await fetch(`/api/labeler/state?mode=${encodeURIComponent(mode)}`);
+  state = await res.json();
+  document.getElementById('progressBadge').textContent = `${state.completed_slots} / ${state.total_slots} đã lưu (${state.target_file})`;
+
+  const vSel = document.getElementById('videoSelect');
+  vSel.innerHTML = '';
+  const allVids = Object.keys(state.scenes);
+  allVids.forEach(v => {
+    const opt = document.createElement('option');
+    const hasFile = state.available_videos.includes(v);
+    opt.value = v;
+    opt.textContent = hasFile ? `${v} (Đã có MP4)` : `${v} (Chờ quay)`;
+    vSel.appendChild(opt);
+  });
+  renderSlotList();
+  if (state.slots.length) selectSlot(0);
+}
+
+function renderSlotList() {
+  const box = document.getElementById('slotList');
+  box.innerHTML = '';
+  state.slots.forEach((s, idx) => {
+    const d = document.createElement('div');
+    d.className = 'slot-item' + (idx === activeIdx ? ' active' : '');
+    const pairTag = s.pair_id ? ` · ${s.pair_id}` : '';
+    const mark = s.saved ? '<span class="done">✓ Đã lưu</span>' : '<span class="wait">Chờ</span>';
+    d.innerHTML = `<span>${s.qid} · ${s.suggested_vid} (${s.kind_vi}${pairTag})</span>${mark}`;
+    d.onclick = () => selectSlot(idx);
+    box.appendChild(d);
+  });
+}
+
+function openVideo(vid) {
+  if (!vid || vid === 'Toàn kho') return;
+  document.getElementById('videoSelect').value = vid;
+  document.getElementById('vidHeader').textContent = `Video đang mở: ${vid}`;
+  if (state.available_videos.includes(vid)) {
+    const url = `/media/${encodeURIComponent(vid)}`;
+    if (!player.src.endsWith(url)) player.src = url;
+  }
+}
+
+document.getElementById('videoSelect').onchange = (e) => openVideo(e.target.value);
+
+function selectSlot(idx) {
+  activeIdx = idx;
+  renderSlotList();
+  const s = state.slots[idx];
+  document.getElementById('slotTitle').textContent = `${s.qid} · Tập ${s.split.toUpperCase()} · Nhóm: ${s.kind_vi}` + (s.pair_id ? ` (Cặp ${s.pair_id})` : '');
+  document.getElementById('slotRule').textContent = `${s.guide} | Kiểm tra: ${s.review_rule}`;
+  document.getElementById('saveStatus').textContent = '';
+
+  const sc = state.scenes[s.suggested_vid];
+  const hintBox = document.getElementById('scriptBox');
+  if (state.mode === 'relabel_48h') {
+    hintBox.innerHTML = `<strong>Chế độ Gán lại mù sau 48h:</strong> Nhãn cũ đã được ẩn hoàn toàn. Hãy xem độc lập video <strong>${s.suggested_vid}</strong> và đánh dấu lại mốc theo đúng nội dung câu hỏi!`;
+  } else if (sc) {
+    hintBox.innerHTML = `<strong>Kịch bản ${sc.vid} (${sc.context_name}):</strong><br>• Hành động: <em>${sc.ordered_actions}</em><br>• Thẻ chữ: <code>${sc.ocr_card}</code> &nbsp;|&nbsp; Thoại: <em>“${sc.speech_line}”</em>`;
+  } else {
+    hintBox.innerHTML = `<strong>Câu âm (${s.qid}):</strong> ${s.guide} — Bắt buộc rà toàn bộ các video cùng tập để chắc chắn không có cảnh khớp ngẫu nhiên.`;
+  }
+
+  document.getElementById('answerSection').style.display = s.kind === 'none' ? 'none' : 'block';
+  document.getElementById('eventsBox').style.display = s.kind === 'order' ? 'block' : 'none';
+
+  const saved = s.saved;
+  document.getElementById('queryText').value = saved ? saved.query : (s.blind_query_only || '');
+  const ans = (saved && saved.answers && saved.answers[0]) ? saved.answers[0] : null;
+  document.getElementById('ansVid').value = ans ? ans.vid : (s.suggested_vid !== 'Toàn kho' ? s.suggested_vid : '');
+  document.getElementById('startInput').value = ans ? ans.start_ms : '';
+  document.getElementById('endInput').value = ans ? ans.end_ms : '';
+  const evs = (ans && ans.events_ms) ? ans.events_ms : [];
+  document.getElementById('ev1s').value = evs[0] ? evs[0][0] : '';
+  document.getElementById('ev1e').value = evs[0] ? evs[0][1] : '';
+  document.getElementById('ev2s').value = evs[1] ? evs[1][0] : '';
+  document.getElementById('ev2e').value = evs[1] ? evs[1][1] : '';
+
+  if (s.suggested_vid !== 'Toàn kho') openVideo(s.suggested_vid);
+}
+
+function markTime(inputId) {
+  const ms = Math.round(player.currentTime * 1000);
+  document.getElementById(inputId).value = ms;
+  if (inputId === 'ev1s' && !document.getElementById('startInput').value) {
+    document.getElementById('startInput').value = ms;
+  }
+  if (inputId === 'ev2e') {
+    document.getElementById('endInput').value = ms;
+  }
+}
+
+function previewSpan() {
+  if (previewTimer) { clearInterval(previewTimer); previewTimer = null; }
+  const sMs = Number(document.getElementById('startInput').value || 0);
+  const eMs = Number(document.getElementById('endInput').value || 0);
+  if (eMs <= sMs) return;
+  player.currentTime = sMs / 1000.0;
+  player.play().catch(() => {});
+  previewTimer = setInterval(() => {
+    if (player.currentTime >= eMs / 1000.0) { player.pause(); clearInterval(previewTimer); previewTimer = null; }
+  }, 60);
+}
+
+async function saveCurrent() {
+  const s = state.slots[activeIdx];
+  const query = document.getElementById('queryText').value.trim();
+  let answers = [];
+  if (s.kind !== 'none') {
+    const vid = document.getElementById('ansVid').value.trim();
+    const start_ms = Number(document.getElementById('startInput').value);
+    const end_ms = Number(document.getElementById('endInput').value);
+    let events_ms = [];
+    if (s.kind === 'order') {
+      events_ms = [
+        [Number(document.getElementById('ev1s').value), Number(document.getElementById('ev1e').value)],
+        [Number(document.getElementById('ev2s').value), Number(document.getElementById('ev2e').value)],
+      ];
+    }
+    answers = [{ vid, start_ms, end_ms, events_ms }];
+  }
+
+  const record = { qid: s.qid, split: s.split, kind: s.kind, query, pair_id: s.pair_id, answers };
+  const res = await fetch('/api/labeler/save', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode: state.mode, record })
+  });
+  const body = await res.json();
+  const msg = document.getElementById('saveStatus');
+  if (!res.ok) {
+    msg.style.color = '#c85a3b';
+    msg.textContent = body.detail || 'Lỗi lưu nhãn';
+    return;
+  }
+  s.saved = record;
+  msg.style.color = '#0f766e';
+  msg.textContent = `✓ Đã lưu ${s.qid} chuẩn JSONL (${body.completed_slots}/${state.total_slots})`;
+  document.getElementById('progressBadge').textContent = `${body.completed_slots} / ${state.total_slots} đã lưu (${state.target_file})`;
+  renderSlotList();
+}
+
+function stepSlot(delta) {
+  const next = Math.max(0, Math.min(state.slots.length - 1, activeIdx + delta));
+  selectSlot(next);
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveCurrent(); return; }
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'i') markTime('startInput');
+  else if (k === 'o') markTime('endInput');
+  else if (k === '1') markTime('ev1s');
+  else if (k === '2') markTime('ev1e');
+  else if (k === '3') markTime('ev2s');
+  else if (k === '4') markTime('ev2e');
+});
+
+document.getElementById('modeSelect').onchange = (e) => loadMode(e.target.value);
+loadMode('dev');
+</script>
+</body>
+</html>
