@@ -1,0 +1,27 @@
+{
+  "version": "ext-vn-12",
+  "split": "ext",
+  "encoder_id": "google/siglip2-base-patch16-224",
+  "dim": 768,
+  "text_encoder_id": "dangvantuan/vietnamese-document-embedding",
+  "text_dim": 768,
+  "tokenizer_id": "vi-syllable-bigram-v2",
+  "window_cfg": {
+    "window_ms": 8000,
+    "stride_ms": 4000
+  },
+  "counts": {
+    "videos": 12,
+    "frames": 1287,
+    "windows": 315,
+    "asr": 163,
+    "ocr": 1490,
+    "shots": 312
+  },
+  "file_hashes": {
+    "index.db": "44e1618dd75e9ac7bc1803449b63c37fd2d37c2e31ae0e865b3850cbd87255ad",
+    "vectors.f32.npy": "d50dc9b9b8dd1f41db1195ee5f76cb2e331bb1d75fc03dcdcbf37e55f5d24b63",
+    "text_vectors.f32.npy": "72a5db37c87f3c75f8519f5a63b1574edbf2cdbc9d6d85f6e26eb3676d613571",
+    "text_evidence_ids.i64.npy": "5c00730948930d040b39407d803d73b7a43db5f0ba637f284398b30e4f5c8487"
+  }
+}

@@ -1,0 +1,316 @@
+{
+  "index": "ext-vn-12",
+  "manifest_sha256": "f768d4ced668e96324f86f3cfb87632e2545cf1f54af4ac5bc9c87f66910adb4",
+  "labels_sha256": "9e935db9132ebc196f0b3a7f64b63bec3b38a621ded750798e1ff98696490ef8",
+  "source_labels_sha256": "a3cb64d287af713df54203dc7e3da1987236b6a0613bc50b51148c35c2a124b2",
+  "query_variant": "no_diacritics",
+  "restoration_model": {
+    "id": "ai4irl/clavi-accent-restoration",
+    "revision": "940c6d81842f88c0ca70b166a3031e0dd54e5dec"
+  },
+  "disable_restoration": false,
+  "disable_visual_grouping": false,
+  "code_sha256": {
+    "sir/search.py": "2aeb3671ea0d94171950b90315721a563a5c6dcb39280dd9a98b5328f6ee22cb",
+    "sir/vietnamese.py": "f384f27cf64e5a48ce8059e4abd21b5ec53a0113c1263a890592f56f807d3c2f",
+    "sir/evaluate.py": "e6a69f0554386ba964fd00b5911de50fe2d985ad109fbce7172c88cc152f7f9d",
+    "sir/contracts.py": "3417129dd672c5f275dddbdf544aa2abef86e500874622ebb409f9a53384a6b7",
+    "sir/encoders.py": "bf523309ea05b4e2cfb453c1952bb831bda0c4937d668a1ad6debf95619169b8",
+    "sir/diacritics.py": "e813afd4036f74f30b3723b18056fa2f39745318f8501e57664f72cbbea4da90",
+    "sir/storage.py": "e101bbad4bca4207d7379a52786e381df551a1045f7a70e1be14d541ea02ef10",
+    "sir/visual_scenes.py": "e77ae82027267898456096900feb8b5ca1a5c1f14e4953759cd3a09669ebc6c3",
+    "scripts/run_experiments.py": "15d6e63157efd3b0e57d2e616186e0a18eb5fbcfd75c76006f560c06e449cce6"
+  },
+  "configs": {
+    "A1": {
+      "config_id": "A1",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 13,
+      "r1_05_hits": 2,
+      "r5_05_hits": 8,
+      "r1_07_hits": 0,
+      "r5_07_hits": 1,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "e4a8a3a25e4a2f33fc46f7564b0435992da175aeb8b1830c7444019f93c8d7a0",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "A2": {
+      "config_id": "A2",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 15,
+      "r1_05_hits": 3,
+      "r5_05_hits": 11,
+      "r1_07_hits": 0,
+      "r5_07_hits": 3,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "538e0a5439d7d443fee5e1c93a8514cc99bbc59ce28271418da6e1d7b94b0969",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "A3": {
+      "config_id": "A3",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 12,
+      "r1_05_hits": 5,
+      "r5_05_hits": 9,
+      "r1_07_hits": 1,
+      "r5_07_hits": 3,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "65aaa7143a6cda56831179250dcfe7e767345e4cc08e1424d581c58b4dc85a9d",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "B1": {
+      "config_id": "B1",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 16,
+      "r1_05_hits": 5,
+      "r5_05_hits": 10,
+      "r1_07_hits": 0,
+      "r5_07_hits": 2,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "951ccdc683ef331f88b20cc6b1a247305ae9686cf6742b2557234276824a0819",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "B2": {
+      "config_id": "B2",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 18,
+      "r1_05_hits": 4,
+      "r5_05_hits": 6,
+      "r1_07_hits": 0,
+      "r5_07_hits": 1,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "f479c27307fb9080f431c41bececd78146f2118973e573f1e3975bffc1f94aeb",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "B3": {
+      "config_id": "B3",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 14,
+      "r1_05_hits": 4,
+      "r5_05_hits": 8,
+      "r1_07_hits": 1,
+      "r5_07_hits": 3,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "407447c818aa409da3445705fdd2ef0a5b62a9cc8050d1518faf5e36f4134553",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "B4": {
+      "config_id": "B4",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 19,
+      "r1_05_hits": 3,
+      "r5_05_hits": 6,
+      "r1_07_hits": 0,
+      "r5_07_hits": 1,
+      "order1_hits": 0,
+      "false_alarms": 4,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": false,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "069824911126f1869d0b48c15eb44dbf1dc1f4d77fd0d116b644b020a4c5eec1",
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 24
+      }
+    },
+    "C1": {
+      "config_id": "C1",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 20,
+      "r1_05_hits": 16,
+      "r5_05_hits": 20,
+      "r1_07_hits": 7,
+      "r5_07_hits": 9,
+      "order1_hits": 4,
+      "false_alarms": 3,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": true,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "2a6f99272d6390f3b209f700215bb1813fd81ccab7d41b8653b1aa6b0ad10d41",
+      "restore_diacritics": true,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "restored": 24
+      }
+    },
+    "C2": {
+      "config_id": "C2",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 20,
+      "r1_05_hits": 15,
+      "r5_05_hits": 20,
+      "r1_07_hits": 12,
+      "r5_07_hits": 14,
+      "order1_hits": 4,
+      "false_alarms": 3,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P03": true,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": null,
+      "config_sha256": "3cc1701cbedbd06dfe99d0bfbbe9301ef884793b224073dff01eb1abd472c47a",
+      "restore_diacritics": true,
+      "group_visual_shots": true,
+      "diacritics_status": {
+        "restored": 24
+      }
+    },
+    "D1": {
+      "config_id": "D1",
+      "split": "ext",
+      "total_queries": 24,
+      "positive_queries": 20,
+      "negative_queries": 4,
+      "order_queries": 4,
+      "vr5_hits": 20,
+      "r1_05_hits": 14,
+      "r5_05_hits": 18,
+      "r1_07_hits": 12,
+      "r5_07_hits": 14,
+      "order1_hits": 4,
+      "false_alarms": 1,
+      "false_rejections": 1,
+      "pair_results": {
+        "PUB_P03": true,
+        "PUB_P04": false,
+        "PUB_P05": null,
+        "PUB_P06": null
+      },
+      "p95_latency_s": 0.1289573999820277,
+      "config_sha256": "7c572c3ad0880b34b078fcc8c7402c85c6a6e28b8d14bc981f775b144d77bbf8",
+      "restore_diacritics": true,
+      "group_visual_shots": true,
+      "diacritics_status": {
+        "restored": 24
+      }
+    }
+  }
+}
