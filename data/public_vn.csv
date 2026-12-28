@@ -1,0 +1,5 @@
+vid,rel_path,duration_ms,source_group,split,rights,sha256
+EXT01,playback/EXT01.mp4,145728,SG_PUB_VNPOST_01,ext,CC BY 3.0 - Wikimedia Commons (File:Cap doi giay phep LX qua buu dien.ogv),7afc4460ce9d5dccb00e801ffdf9257aaa063e6799545e40fe0d5658e55800eb
+EXT02,playback/EXT02.mp4,180000,SG_PUB_THANHHOA_01,ext,CC BY 3.0 - Wikimedia Commons (File:Buu dien tinh Thanh Hoa...ogv),6535c5842c8e26ba3c8fd37075348d3932c6d89d46717ef0257b8770a65351f1
+EXT03,playback/EXT03.mp4,58282,SG_PUB_PSA_01,ext,Public Domain - Wikimedia Commons (File:AAPI Hate Crime PSA - Vietnamese.webm),2688166262c3d0115e32d99bef7306bde654d844f6cc9f68bf6155cc6b6b7106
+EXT04,playback/EXT04.mp4,67988,SG_PUB_VOA_01,ext,Public Domain - Wikimedia Commons (VOA Vietnamese News Report),e2e802e3b3d73f076cdf2f649ec5a2ab32e9489f60307b2b8b957a76e96b25f6
