@@ -52,7 +52,7 @@ Giao diện tại `http://127.0.0.1:8000` gồm các phần:
 2. **Tham số:** Thử thay đổi trọng số kênh, giới hạn khoảng cách hai sự kiện, hoặc bật/tắt tự thêm dấu ngay trong phiên mà không ghi đè tệp YAML gốc.
 3. **So sánh 2 cấu hình:** Chạy song song 2 cấu hình (ví dụ `A1` và `D1`) trên cùng câu truy vấn để so khoảng thời gian hạng 1.
 4. **Chấm A1–D1:** Chạy đủ 10 cấu hình trên bộ nhãn của kho đang mở (`bilingual-vi-en`: 24 câu song ngữ; `ext-vn-24`: 72 câu hoặc riêng PUB37–PUB72), có tùy chọn chấm bản bỏ dấu.
-5. **Tìm ảnh / clip, Mô tả & Chương, Chạy ngẫu nhiên:** Tìm ngược từ ảnh ngoài/clip ngắn (`POST /api/search/by-image`, `/api/search/by-clip`), sinh tóm tắt & phân chương 2 tầng (`POST /api/describe/{vid}`), hoặc bật **Chạy ngẫu nhiên** (`POST /api/random-rounds`) để xáo trộn nhiều lượt video Việt–Anh mới mỗi lần chạy và tự phát nối tiếp.
+5. **Tìm ảnh / clip, Video ↔ Mô tả, Chạy ngẫu nhiên:** Tìm ngược từ ảnh ngoài/clip ngắn (`POST /api/search/by-image`, `/api/search/by-clip`), chuyển đổi hai chiều **Video → Mô tả** (chọn video trong kho qua `POST /api/describe/{vid}` hoặc tải tệp video cục bộ qua `POST /api/describe/upload`) và **Mô tả → Video** (`POST /api/search/by-description`), hoặc bật **Chạy ngẫu nhiên** (`POST /api/random-rounds`) để xáo trộn nhiều lượt video Việt–Anh mới mỗi lần chạy và tự phát nối tiếp.
 6. **Xem dữ liệu kho & Lọc lượt 2:** Tra cứu danh sách cảnh `PySceneDetect`, lời thoại `PhoWhisper`/`Whisper` và chữ `VietOCR` theo từng video, xem bảng đóng góp điểm RRF và tinh chỉnh kết quả bằng phản hồi liên quan lượt 2.
 
 Để dừng máy chủ web đang chạy nền trước khi đo hiệu năng dòng lệnh:

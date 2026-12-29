@@ -54,9 +54,9 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
    - Nhận diện ngôn ngữ câu hỏi (`vi`, `en`, `mixed`), tách chuỗi theo cả 5 mẫu thời gian tiếng Việt lẫn tiếng Anh (`after`, `before`, `then`, `followed by`); bỏ qua `Claví vi-VN v3` với tiếng Anh và bảo vệ từ tiếng Anh trong câu pha trộn ([`docs/Bao-cao-Tim-kiem-Khong-dau.md`](docs/Bao-cao-Tim-kiem-Khong-dau.md)).
    - Hợp nhất RRF trên cửa sổ `8s/4s` giữa 4 nhánh (`image`, `ASR`, `OCR` kèm vùng đệm `±4s`, và `ASR_SEM`) kèm cầu từ vựng ngoại tuyến cho truy vấn tiếng Anh và bộ xếp hạng lại cặp (`sir.reranker`).
    - Giải chuỗi `k >= 2` sự kiện bằng quy hoạch động `O(k·T)` (giới hạn giãn cách `30s`), tinh chỉnh biên 1 giây kẹp theo `PySceneDetect`, ghép các cảnh liền nhau có chung dòng chữ (`SCENE_OCR`) và áp dụng cổng từ chối hai tầng (`D1`, tách riêng `CAPTION` khỏi cổng kiểm tra mã số).
-3. **Truy vấn ngược và sinh mô tả 2 tầng (`sir.reverse`, `sir.describe`):**
+3. **Truy vấn ngược và chuyển đổi hai chiều Video ↔ Mô tả (`sir.reverse`, `sir.describe`):**
    - Tìm ngược bằng ảnh ngoài hoặc ảnh+chữ (`POST /api/search/by-image`), căn chỉnh chuỗi khung hình cho clip ngắn (`POST /api/search/by-clip`) và trích hồ sơ bằng chứng ngược cho bất kỳ đoạn video nào (`POST /api/explain-segment`).
-   - Sinh mô tả 2 tầng (cảnh `PySceneDetect` → chương & tóm tắt toàn video) qua `POST /api/describe/{vid}` theo chế độ trích rút `0 VRAM` hoặc kết nối VLM cục bộ (Ollama / OpenAI-compatible HTTP gửi ảnh lưới `contact_sheet`), lưu đệm vào SQLite phụ ngoài thư mục chỉ mục gốc.
+   - **Video → Mô tả & ngược lại (`Mô tả → Video`):** Sinh mô tả 2 tầng cho video trong kho (`POST /api/describe/{vid}`) hoặc phân tích trực tiếp tệp video tải lên từ máy (`POST /api/describe/upload`) ở chế độ trích rút `0 VRAM` hoặc VLM cục bộ, đồng thời tìm ngược từ đoạn mô tả tự do nhiều câu ra video khớp (`POST /api/search/by-description`).
 4. **Kho video trên Google Drive (`sir.drive_media`):**
    - Tệp [`configs/drive_media.json`](configs/drive_media.json) lưu mã tệp và `SHA-256` cho video cùng gói ảnh thu nhỏ. Ứng dụng lưu bộ đệm ngoài thư mục dự án (`%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
 

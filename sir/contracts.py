@@ -438,6 +438,68 @@ class VideoDescriptionResponse(BaseModel):
     elapsed_ms: float = 0.0
 
 
+class DescribeUploadRequest(BaseModel):
+    """Sinh mô tả từ tệp video cục bộ tải lên qua các khung hình đại diện (`POST /api/describe/upload`)."""
+
+    frames_base64: list[str] = Field(..., min_length=1, max_length=12)
+    filename: str = Field(default="uploaded_video.mp4", max_length=200)
+    duration_ms: int = Field(default=0, ge=0)
+    mode: Literal["auto", "extractive", "vlm"] = "auto"
+    vlm_endpoint: str | None = None
+    vlm_model: str | None = None
+    k: int = Field(default=5, ge=1, le=20)
+
+
+class UploadedFrameNote(BaseModel):
+    """Mô tả ngắn và khung đối chiếu gần nhất cho một khung mẫu của video tải lên."""
+
+    frame_index: int = Field(..., ge=1)
+    approx_ms: int = Field(..., ge=0)
+    tag_vi: str
+    tag_en: str
+    tag_score: float = 0.0
+    nearest_vid: str = ""
+    nearest_pts_ms: int = 0
+    nearest_cosine: float = 0.0
+
+
+class DescribeUploadResponse(BaseModel):
+    """Kết quả phân tích Video -> Mô tả cho tệp video tải lên từ máy."""
+
+    index: str
+    filename: str
+    duration_ms: int
+    frame_count: int
+    mode_used: Literal["extractive", "vlm"]
+    model_used: str
+    summary_vi: str
+    summary_en: str
+    detected_tags_vi: list[str] = Field(default_factory=list)
+    detected_tags_en: list[str] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+    suggested_search_query: str = ""
+    frame_notes: list[UploadedFrameNote] = Field(default_factory=list)
+    matching_hits: list[SearchHit] = Field(default_factory=list)
+    elapsed_ms: float = 0.0
+
+
+class DescriptionSearchRequest(BaseModel):
+    """Tìm đoạn video từ đoạn mô tả ngắn hoặc nhiều câu (`POST /api/search/by-description`)."""
+
+    description: str = Field(..., min_length=2, max_length=2000)
+    config_id: str | None = None
+    restrict_vids: list[str] = Field(default_factory=list)
+    k: int = Field(default=5, ge=1, le=20)
+
+    @field_validator("description")
+    @classmethod
+    def _non_blank_desc(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Mô tả không được để trống")
+        return cleaned
+
+
 class RandomRoundsRequest(BaseModel):
     """Sinh chuỗi nhiều lượt video/truy vấn ngẫu nhiên mỗi lần chạy (`POST /api/random-rounds`)."""
 

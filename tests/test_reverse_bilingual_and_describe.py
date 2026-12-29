@@ -483,3 +483,65 @@ def test_bilingual_vi_en_index_labels_and_drive_manifest_integrity() -> None:
                     assert ans.events_ms[0][1] <= ans.events_ms[1][0]
     finally:
         store.close()
+
+
+def test_bidirectional_video_upload_describe_and_description_to_video(
+    multi_phase_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_path = multi_phase_env["tmp_path"]
+    monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
+    client = TestClient(multi_phase_env["app"])
+
+    # 1. Chiều Video -> Mô tả cho tệp video tải lên (chuỗi khung hình base64)
+    blue_b64 = _make_png_b64((20, 120, 220))
+    red_b64 = _make_png_b64((220, 40, 40))
+    green_b64 = _make_png_b64((30, 200, 70))
+    r_up = client.post(
+        "/api/describe/upload",
+        json={
+            "frames_base64": [blue_b64, red_b64, green_b64],
+            "filename": "clip_mau.mp4",
+            "duration_ms": 9000,
+            "mode": "extractive",
+            "k": 3,
+        },
+    )
+    assert r_up.status_code == 200
+    up = r_up.json()
+    assert up["filename"] == "clip_mau.mp4"
+    assert up["frame_count"] == 3
+    assert up["mode_used"] == "extractive"
+    assert len(up["detected_tags_vi"]) == 3 and len(up["detected_tags_en"]) == 3
+    assert len(up["frame_notes"]) == 3
+    assert len(up["matching_hits"]) >= 1
+    assert up["matching_hits"][0]["vid"] == "V01"
+    assert up["suggested_search_query"]
+
+    # 2. Chiều Mô tả -> Video cho đoạn mô tả nhiều câu kèm tiền tố boilerplate
+    r_d2v = client.post(
+        "/api/search/by-description",
+        json={
+            "description": (
+                'Video V01 dài 00:30. Trên hình hiển thị: "BƯU ĐIỆN TỈNH THANH HÓA SỐ 25". '
+                "Lời thoại: Hướng dẫn rửa tay bằng xà phòng và nước sạch."
+            ),
+            "k": 3,
+        },
+    )
+    assert r_d2v.status_code == 200
+    d2v = r_d2v.json()
+    assert d2v["status"] == "ok"
+    assert d2v["config_id"] == "DESC_TO_VIDEO"
+    assert d2v["hits"][0]["vid"] == "V01"
+
+    # 3. Vòng khép kín: lấy mô tả từ /api/describe/V02 rồi tìm ngược lại bằng /api/search/by-description
+    r_v2 = client.post("/api/describe/V02", json={"mode": "extractive"})
+    assert r_v2.status_code == 200
+    v2_desc = r_v2.json()["scenes"][1]["caption_vi"]
+    r_back = client.post("/api/search/by-description", json={"description": v2_desc, "k": 3})
+    assert r_back.status_code == 200
+    assert r_back.json()["hits"][0]["vid"] == "V02"
+
+    # 4. Payload lỗi -> 422
+    assert client.post("/api/describe/upload", json={"frames_base64": []}).status_code == 422
+    assert client.post("/api/search/by-description", json={"description": " "}).status_code == 422

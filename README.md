@@ -143,6 +143,8 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency t
 - `POST /api/search/by-clip`: ordered temporal sequence alignment from an internal segment or sampled 1 fps clip frames.
 - `POST /api/explain-segment`: reverse evidence summary (shots, ASR, OCR, keywords, suggested queries, similar scenes) for any `[start_ms, end_ms)`.
 - `POST /api/describe/{vid}` / `GET /api/describe/{vid}`: 2-tier scene captions, chapters, and video summary (extractive or local VLM HTTP, cached in sidecar SQLite).
+- `POST /api/describe/upload`: generate bilingual description, SigLIP 2 scene tags, and matching archive moments from uploaded local video frames (`Video → Description`).
+- `POST /api/search/by-description`: retrieve ranked video moments from free-form single- or multi-sentence descriptions (`Description → Video`).
 - `POST /api/random-rounds`: shuffle a fresh multi-round playlist across Vietnamese, English, or mixed videos (`search` or `clips` mode) with non-consecutive video scheduling.
 - `POST /api/refine`: multi-turn refinement with positive/negative frame Rocchio feedback and optional composed anchor image.
 - `GET /media/{vid}`: `HTTP 206 Partial Content` (`416` on out-of-range) MP4 streaming from local or Drive-cached media.

@@ -17,7 +17,10 @@ from sir.contracts import (
     ABCompareRequest,
     ABCompareResponse,
     ClipSearchRequest,
+    DescribeUploadRequest,
+    DescribeUploadResponse,
     DescribeVideoRequest,
+    DescriptionSearchRequest,
     ExperimentConfig,
     ImageSearchRequest,
     RandomRoundsRequest,
@@ -30,7 +33,13 @@ from sir.contracts import (
     SimilarFrameHit,
     VideoDescriptionResponse,
 )
-from sir.describe import CaptionCacheStore, default_caption_cache_path, describe_video
+from sir.describe import (
+    CaptionCacheStore,
+    default_caption_cache_path,
+    describe_uploaded_clip,
+    describe_video,
+    search_by_description,
+)
 from sir.drive_media import (
     DriveMediaError,
     ensure_thumbs_archive_cached,
@@ -648,6 +657,39 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/describe/upload", response_model=DescribeUploadResponse)
+    def api_describe_upload(req: DescribeUploadRequest) -> DescribeUploadResponse:
+        store = runtime.ensure_ready()
+        try:
+            return describe_uploaded_clip(
+                store,
+                req,
+                runtime.default_config,
+                image_encoder=runtime.image_encoder,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.post("/api/search/by-description", response_model=SearchResponse)
+    def api_search_by_description(req: DescriptionSearchRequest) -> SearchResponse:
+        store = runtime.ensure_ready()
+        cfg = runtime.default_config
+        if req.config_id:
+            if req.config_id not in runtime.configs:
+                raise HTTPException(
+                    status_code=422, detail=f"Không tìm thấy cấu hình '{req.config_id}'"
+                )
+            cfg = runtime.configs[req.config_id]
+        return search_by_description(
+            store,
+            req,
+            cfg,
+            image_encoder=runtime.image_encoder,
+            text_encoder=runtime.text_encoder,
+        )
 
     @api.post("/api/describe/{vid}", response_model=VideoDescriptionResponse)
     def api_describe_video(vid: str, req: DescribeVideoRequest | None = None) -> VideoDescriptionResponse:

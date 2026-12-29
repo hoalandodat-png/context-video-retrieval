@@ -30,15 +30,28 @@ import numpy as np
 
 from sir.contact_sheet import format_mm_ss, render_contact_sheet
 from sir.contracts import (
+    ClipSearchRequest,
+    DescribeUploadRequest,
+    DescribeUploadResponse,
     DescribeVideoRequest,
+    DescriptionSearchRequest,
+    ExperimentConfig,
     SceneCaptionRecord,
+    SearchHit,
+    SearchResponse,
+    UploadedFrameNote,
     VideoChapter,
     VideoDescriptionResponse,
 )
 from sir.drive_media import get_external_media_cache_dir, resolve_or_fetch_thumb
-from sir.encoders import l2_normalize_rows
+from sir.encoders import (
+    QueryEncoderProtocol,
+    TextSemanticEncoderProtocol,
+    decode_base64_image,
+    l2_normalize_rows,
+)
 from sir.storage import IndexStore
-from sir.vietnamese import extract_content_syllables, extract_number_or_code_tokens
+from sir.vietnamese import extract_content_syllables, extract_number_or_code_tokens, fold_vietnamese_ascii
 
 _LOG = logging.getLogger(__name__)
 _CAPITAL_ENTITY_RE = re.compile(
@@ -676,6 +689,335 @@ def describe_video(
     )
     cache.save(resp)
     return resp
+
+
+_VISUAL_CONCEPTS: tuple[tuple[str, str, str], ...] = (
+    ("phỏng vấn hoặc diễn giả đang phát biểu", "speaker speaking in an interview or talk", "a person speaking in an interview or conference talk"),
+    ("hội nghị và sân khấu thuyết trình", "conference stage presentation", "people at an international conference stage presentation"),
+    ("quầy giao dịch và thủ tục hành chính", "service counter and paperwork office", "people doing paperwork at a post office service counter"),
+    ("hướng dẫn y tế và rửa tay phòng bệnh", "health tutorial and hand washing", "washing hands with soap and water in a sink health guide"),
+    ("bản tin truyền hình có phụ đề trên màn hình", "television news broadcast with captions", "television news broadcast with subtitles and on-screen text"),
+    ("trường học, lớp học và giáo dục", "school classroom and education", "students teacher in a school classroom education"),
+    ("chợ dân sinh và không gian mua sắm", "busy local market and shopping", "crowded market stalls and people shopping for groceries"),
+    ("đường phố đô thị và giao thông xe cộ", "city street traffic and cars", "cars and motorbikes moving on a city street"),
+    ("kiến trúc công trình và tòa nhà di sản", "historic architecture and landmark building", "historic colonial post office architecture and building facade"),
+    ("cảnh sát, lực lượng an ninh và cứu hộ", "police, security and emergency response", "police officers security aviation and emergency rescue"),
+    ("thuyền, sông nước và vùng ngập lụt", "boat on river and flooded street", "people in orange life jackets riding wooden boat on flooded street"),
+    ("lễ hội văn hóa và diễu hành ngoài trời", "cultural festival and outdoor parade", "traditional outdoor festival parade with crowd in red outfits"),
+    ("bầu trời, thiên văn và bản đồ khí hậu", "sky, astronomy and weather map", "solar eclipse in the sky or satellite climate weather map"),
+    ("tàu biển, cảng và hàng hải", "naval ship, submarine and maritime port", "submarine ship at naval maritime port ceremony"),
+    ("bảo tàng, triển lãm và sự kiện cộng đồng", "museum exhibition and community event", "museum gallery exhibition and community fundraising hall"),
+    ("cảnh phim điện ảnh và hậu trường quay phim", "cinema film scene and behind-the-scenes", "actors performing in a movie film scene or behind the scenes"),
+)
+
+_CONCEPT_VEC_CACHE: dict[str, np.ndarray] = {}
+_DESC_BOILERPLATE_RE = re.compile(
+    r"(?:Video\s+\w+\s+(?:dài\s+\d+:\d+|(?:\(\d+:\d+\)))[^.:\n]*[.:]?|"
+    r"Trên hình hiển thị:|Lời thoại:|On-screen text:|Speech transcript\s*(?:\([^)]*\))?:|"
+    r"Chương\s+\d+\s*:|Chapter\s+\d+\s*(?:\([^)]*\))?:)",
+    re.IGNORECASE,
+)
+
+
+def _get_concept_matrix(image_encoder: QueryEncoderProtocol) -> np.ndarray:
+    key = str(getattr(image_encoder, "encoder_id", id(image_encoder)))
+    cached = _CONCEPT_VEC_CACHE.get(key)
+    if cached is not None:
+        return cached
+    vecs = [l2_normalize_rows(image_encoder.encode_query(prompt)) for (_, _, prompt) in _VISUAL_CONCEPTS]
+    mat = np.vstack(vecs).astype(np.float32)
+    if len(_CONCEPT_VEC_CACHE) > 4:
+        _CONCEPT_VEC_CACHE.clear()
+    _CONCEPT_VEC_CACHE[key] = mat
+    return mat
+
+
+def describe_uploaded_clip(
+    store: IndexStore,
+    req: DescribeUploadRequest,
+    cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol | None = None,
+) -> DescribeUploadResponse:
+    """Phân tích tệp video tải lên (chuỗi khung hình) -> sinh mô tả song ngữ VI/EN và tìm đoạn khớp trong kho."""
+    from sir.reverse import search_by_clip
+
+    t0 = time.perf_counter()
+    if image_encoder is None or getattr(image_encoder, "encode_pil_images", None) is None:
+        raise RuntimeError("Thiếu bộ mã hóa hình ảnh để phân tích video tải lên")
+
+    pils = [decode_base64_image(b) for b in req.frames_base64]
+    q_seq = np.asarray(image_encoder.encode_pil_images(pils), dtype=np.float32)  # type: ignore[attr-defined]
+    if q_seq.shape[0] == 0:
+        raise ValueError("Không trích được khung hình hợp lệ từ video tải lên")
+
+    # 1. Gắn nhãn bối cảnh trực quan không cần huấn luyện lại bằng SigLIP 2
+    concept_mat = _get_concept_matrix(image_encoder)
+    mean_q = l2_normalize_rows(np.mean(q_seq, axis=0))
+    mean_concept_sims = concept_mat @ mean_q
+    top_c_idx = [int(i) for i in np.argsort(-mean_concept_sims)[:3]]
+    tags_vi = [_VISUAL_CONCEPTS[i][0] for i in top_c_idx]
+    tags_en = [_VISUAL_CONCEPTS[i][1] for i in top_c_idx]
+
+    # 2. Đối chiếu từng khung mẫu với khung hình gần nhất trong kho + tìm đoạn clip khớp nhất
+    frame_notes: list[UploadedFrameNote] = []
+    n_frames = q_seq.shape[0]
+    step_ms = (req.duration_ms // max(1, n_frames)) if req.duration_ms > 0 else 1000
+    has_store_vecs = store.vectors.shape[0] > 0
+
+    for idx_f in range(n_frames):
+        fv = l2_normalize_rows(q_seq[idx_f])
+        f_csims = concept_mat @ fv
+        best_c = int(np.argmax(f_csims))
+        near_vid = ""
+        near_pts = 0
+        near_cos = 0.0
+        if has_store_vecs:
+            s_all = store.vectors @ fv
+            best_fid = int(np.argmax(s_all))
+            near_cos = float(s_all[best_fid])
+            near_vid, near_pts, _ = store.frame_lookup[best_fid]
+        frame_notes.append(
+            UploadedFrameNote(
+                frame_index=idx_f + 1,
+                approx_ms=idx_f * step_ms,
+                tag_vi=_VISUAL_CONCEPTS[best_c][0],
+                tag_en=_VISUAL_CONCEPTS[best_c][1],
+                tag_score=round(float(f_csims[best_c]), 4),
+                nearest_vid=near_vid,
+                nearest_pts_ms=near_pts,
+                nearest_cosine=round(near_cos, 4),
+            )
+        )
+
+    clip_resp = search_by_clip(
+        store,
+        ClipSearchRequest(frames_base64=req.frames_base64, exclude_self=False, k=req.k),
+        cfg,
+        image_encoder=image_encoder,
+    )
+    matching_hits = clip_resp.hits
+
+    # 3. Trích thêm ngữ cảnh lời thoại/OCR từ đoạn khớp mạnh trong kho (nếu tương đồng cao)
+    matched_context_lines: list[str] = []
+    keywords: list[str] = []
+    if matching_hits and matching_hits[0].score >= 0.72:
+        top_hit = matching_hits[0]
+        with closing(store.connect_ro()) as conn:
+            rows = conn.execute(
+                """
+                SELECT kind, raw_text FROM evidence
+                WHERE vid = ? AND end_ms > ? AND start_ms < ? AND kind IN ('ASR', 'OCR')
+                ORDER BY CASE WHEN kind = 'ASR' THEN 0 ELSE 1 END, start_ms ASC
+                LIMIT 6
+                """,
+                (top_hit.vid, top_hit.start_ms, top_hit.end_ms),
+            ).fetchall()
+            for r in rows:
+                ln = " ".join(str(r["raw_text"]).split()).strip()
+                if len(ln) >= 8 and ln not in matched_context_lines:
+                    matched_context_lines.append(ln)
+
+    kw_counter: Counter[str] = Counter()
+    for src in tags_vi + matched_context_lines:
+        for tok in extract_content_syllables(src):
+            if len(tok) >= 2:
+                kw_counter[tok] += 1
+    keywords = [w for w, _ in kw_counter.most_common(8)]
+
+    dur_lbl = format_mm_ss(req.duration_ms) if req.duration_ms > 0 else f"{n_frames} khung"
+    summary_vi = (
+        f"Tệp '{req.filename}' ({dur_lbl}, {n_frames} khung mẫu) nổi bật với bối cảnh: "
+        f"{tags_vi[0]}; ngoài ra có nét tương đồng với {tags_vi[1]}."
+    )
+    summary_en = (
+        f"Uploaded clip '{req.filename}' ({dur_lbl}, {n_frames} sampled frames) primarily depicts "
+        f"{tags_en[0]}, with secondary visual cues of {tags_en[1]}."
+    )
+    if matched_context_lines:
+        ctx_snip = matched_context_lines[0][:150]
+        summary_vi += f' Ngữ cảnh khớp gần nhất trong kho ({matching_hits[0].vid}): "{ctx_snip}".'
+        summary_en += f' Closest archive context ({matching_hits[0].vid}): "{ctx_snip}".'
+
+    # 4. Gọi VLM cục bộ nếu được bật (gửi contact sheet tạo trực tiếp từ các khung tải lên)
+    endpoint = (req.vlm_endpoint or os.environ.get("SIR_VLM_ENDPOINT", "")).strip()
+    model_name = (req.vlm_model or os.environ.get("SIR_VLM_MODEL", "qwen2.5vl:3b")).strip()
+    try_vlm = req.mode == "vlm" or (req.mode == "auto" and bool(endpoint))
+    if req.mode == "vlm" and not endpoint:
+        endpoint = "http://127.0.0.1:11434/api/chat"
+
+    used_vlm = False
+    if try_vlm:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp_dir = Path(tmp_str)
+            cs_inputs: list[tuple[Path, int, str]] = []
+            for idx_p, im in enumerate(pils[:6]):
+                fp = tmp_dir / f"up_{idx_p:02d}.jpg"
+                im.save(fp, format="JPEG", quality=85)
+                cs_inputs.append((fp, idx_p * step_ms, ""))
+            cs_png = render_contact_sheet(cs_inputs, tmp_dir / "upload_sheet.png", tile_width=240, tile_height=135)
+            img_b64 = base64.b64encode(cs_png.read_bytes()).decode("ascii")
+            prompt = (
+                f"Hãy xem dải ảnh trích từ video '{req.filename}' và mô tả nội dung chính bằng cả tiếng Việt và tiếng Anh.\n"
+                f"Gợi ý bối cảnh trực quan: {', '.join(tags_vi)}.\n"
+                'Chỉ trả về JSON hợp lệ: {"summary_vi": "...", "summary_en": "...", "keywords": ["..."]}.'
+            )
+            try:
+                vlm_out = _call_local_vlm_http(endpoint, model_name, prompt, image_b64=img_b64)
+                if vlm_out.get("summary_vi"):
+                    summary_vi = str(vlm_out["summary_vi"])
+                if vlm_out.get("summary_en"):
+                    summary_en = str(vlm_out["summary_en"])
+                if isinstance(vlm_out.get("keywords"), list) and vlm_out["keywords"]:
+                    keywords = [str(k) for k in vlm_out["keywords"][:8]]
+                used_vlm = True
+            except Exception as exc:
+                if req.mode == "vlm":
+                    raise RuntimeError(
+                        f"Không kết nối được máy chủ VLM cục bộ tại '{endpoint}' (model={model_name}): {exc}"
+                    ) from exc
+                _LOG.warning("VLM cục bộ không sẵn sàng cho video tải lên (%s), dùng chế độ extractive.", exc)
+
+    suggested_query = (
+        matched_context_lines[0][:110] if matched_context_lines else f"{tags_vi[0]}, {tags_vi[1]}"
+    )
+    return DescribeUploadResponse(
+        index=store.version,
+        filename=req.filename,
+        duration_ms=req.duration_ms,
+        frame_count=n_frames,
+        mode_used="vlm" if used_vlm else "extractive",
+        model_used=model_name if used_vlm else "siglip2-visual-archive-match",
+        summary_vi=summary_vi,
+        summary_en=summary_en,
+        detected_tags_vi=tags_vi,
+        detected_tags_en=tags_en,
+        keywords=keywords,
+        suggested_search_query=suggested_query,
+        frame_notes=frame_notes,
+        matching_hits=matching_hits,
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+    )
+
+
+def search_by_description(
+    store: IndexStore,
+    req: DescriptionSearchRequest,
+    cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol | None = None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+    cache_db_path: Path | None = None,
+) -> SearchResponse:
+    """Tìm đoạn video từ đoạn mô tả tự do (Mô tả -> Video), hỗ trợ cả đoạn ngắn lẫn đoạn nhiều câu."""
+    from sir.search import compute_tiou, search_index
+
+    t0 = time.perf_counter()
+    cleaned = _DESC_BOILERPLATE_RE.sub(" ", req.description)
+    cleaned = " ".join(cleaned.replace('"', " ").replace("“", " ").replace("”", " ").split()).strip()
+    if len(cleaned) < 2:
+        cleaned = req.description.strip()
+
+    # Tách thành tối đa 3 câu ngắn có nghĩa nếu người dùng dán đoạn mô tả dài
+    raw_sents = [s.strip() for s in re.split(r"[.!?\n;]+", cleaned) if len(s.strip()) >= 8]
+    sentences = raw_sents[:3] if len(raw_sents) >= 2 else [cleaned[:320]]
+
+    # Với đoạn mô tả dài tự do (> 100 ký tự hoặc nhiều câu), nới cổng từ chối cứng để tránh trượt vì số/mốc thời gian phụ
+    is_long_desc = len(sentences) >= 2 or len(cleaned) > 100
+    eff_cfg = (
+        cfg.model_copy(
+            update={
+                "enable_rejection": False,
+                "require_number_match": False,
+                "enable_temporal_dp": False,
+            }
+        )
+        if is_long_desc
+        else cfg
+    )
+    vids_filter = set(req.restrict_vids) if req.restrict_vids else None
+
+    if len(sentences) == 1:
+        base_resp = search_index(
+            store,
+            sentences[0],
+            eff_cfg,
+            image_encoder=image_encoder,
+            text_encoder=text_encoder,
+            k=req.k,
+            restrict_vids=vids_filter,
+        )
+        return base_resp.model_copy(
+            update={
+                "config_id": "DESC_TO_VIDEO",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+        )
+
+    # Đa câu: hợp nhất RRF trên các đoạn ứng viên từ từng câu mô tả
+    merged: list[tuple[float, SearchHit]] = []
+    first_resp: SearchResponse | None = None
+    for s_idx, sent in enumerate(sentences):
+        r = search_index(
+            store,
+            sent[:280],
+            eff_cfg,
+            image_encoder=image_encoder,
+            text_encoder=text_encoder,
+            k=max(req.k, 5),
+            restrict_vids=vids_filter,
+        )
+        if first_resp is None:
+            first_resp = r
+        sent_w = 1.0 if s_idx == 0 else 0.75
+        for h in r.hits:
+            bonus = sent_w * (h.score + 0.015 / (20 + h.rank))
+            placed = False
+            for idx_m, (sc_m, hit_m) in enumerate(merged):
+                if hit_m.vid == h.vid and compute_tiou(hit_m.start_ms, hit_m.end_ms, h.start_ms, h.end_ms) >= 0.45:
+                    merged[idx_m] = (sc_m + bonus, hit_m if h.score <= hit_m.score else h)
+                    placed = True
+                    break
+            if not placed:
+                merged.append((bonus, h))
+
+    # Cộng thưởng nhẹ nếu đoạn mô tả khớp với mô tả cảnh đã lưu đệm trong CaptionCacheStore
+    q_tokens = {fold_vietnamese_ascii(tok) for tok in extract_content_syllables(cleaned) if len(tok) >= 2}
+    if q_tokens and merged:
+        cpath = cache_db_path or default_caption_cache_path(store.version)
+        if cpath.is_file():
+            cache = CaptionCacheStore(cpath)
+            for idx_m, (sc_m, hit_m) in enumerate(merged):
+                c_scenes = cache.load_scenes(hit_m.vid)
+                best_ov = 0.0
+                for sc in c_scenes:
+                    if min(hit_m.end_ms, sc.end_ms) > max(hit_m.start_ms, sc.start_ms):
+                        sc_toks = {
+                            fold_vietnamese_ascii(tok)
+                            for tok in extract_content_syllables(f"{sc.caption_vi} {sc.caption_en}")
+                            if len(tok) >= 2
+                        }
+                        if sc_toks:
+                            best_ov = max(best_ov, len(q_tokens & sc_toks) / max(1, min(len(q_tokens), len(sc_toks))))
+                if best_ov > 0.2:
+                    merged[idx_m] = (sc_m + 0.03 * best_ov, hit_m)
+
+    merged.sort(key=lambda x: (-x[0], x[1].vid, x[1].start_ms))
+    final_hits: list[SearchHit] = []
+    for rank_i, (sc_m, h) in enumerate(merged[: req.k], start=1):
+        final_hits.append(h.model_copy(update={"rank": rank_i, "score": round(sc_m, 5)}))
+
+    assert first_resp is not None
+    return first_resp.model_copy(
+        update={
+            "status": "ok" if final_hits else "no_match",
+            "config_id": "DESC_TO_VIDEO",
+            "clauses": sentences,
+            "diagnostic_reason": "ok" if final_hits else "no_candidates",
+            "hits": final_hits,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+    )
 
 
 def main() -> None:
