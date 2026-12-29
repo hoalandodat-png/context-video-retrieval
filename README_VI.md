@@ -8,7 +8,7 @@ Người dùng nhập câu mô tả bằng tiếng Việt (có dấu hoặc khô
 
 Chỉ mục mặc định của giao diện web (`index/bilingual-vi-en`) kết hợp 24 video tiếng Việt (`EXT01–EXT24`) và 6 video tiếng Anh giấy phép mở (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2.971 khung hình 1 fps, 723 cửa sổ trượt, 728 cảnh `PySceneDetect`, 416 đoạn lời nói (`PhoWhisper-small` + `Systran/faster-whisper-small` tự nhận diện ngôn ngữ), 3.130 dòng chữ `VietOCR` và nhúng ngữ nghĩa xuyên ngôn ngữ `intfloat/multilingual-e5-base`.
 
-Trên bộ nhãn [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 câu kết hợp Anh→Anh, Việt→Anh, Anh→Việt, Việt→Việt, thứ tự tiếng Anh và 4 câu âm với trọng số `D1` khóa từ `Ext-VN-12`), `D1` đạt `20/20` (`100%`) `VR@5`, `19/20` (`95,0%`) `R@5@0.5`, `16/20` (`80,0%`) `R@1@0.5`, `13/20` (`65,0%`) `R@1@0.7`, `2/2` `Order@1` và `0/4` báo nhầm. Giao diện web tích hợp thêm chế độ **Chạy ngẫu nhiên** (`POST /api/random-rounds`) tự động xáo trộn nhiều lượt video Việt/Anh mới mỗi lần bấm và phát nối tiếp qua `HTTP 206`.
+Trên bộ nhãn [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 câu kết hợp Anh→Anh, Việt→Anh, Anh→Việt, Việt→Việt, thứ tự tiếng Anh và 4 câu âm với trọng số `D1` khóa từ `Ext-VN-12`), `D1` đạt `20/20` (`100%`) `VR@5`, `20/20` (`100%`) `R@5@0.5`, `19/20` (`95,0%`) `R@1@0.5`, `14/20` (`70,0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` báo nhầm và `0/20` từ chối nhầm ở `p95 = 113,9 ms` ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)). Giao diện web tích hợp thêm chế độ **Chạy ngẫu nhiên** (`POST /api/random-rounds`) tự động xáo trộn nhiều lượt video Việt/Anh mới mỗi lần bấm và phát nối tiếp qua `HTTP 206`.
 
 ## Đánh giá trên kho công khai `Ext-VN-24` (24 video, 72 truy vấn)
 
@@ -16,12 +16,12 @@ Chỉ mục tiếng Việt (`index/ext-vn-24`) gồm 24 video từ Wikimedia Com
 
 | Bộ câu (`D1`, trọng số `Ext-VN-12`) | Có dấu `R@1 ≥ 0,5` | Không dấu `R@1 ≥ 0,5` | Có dấu `R@1 ≥ 0,7` | Order@1 | Báo nhầm | Từ chối nhầm | `p95` (có dấu / không dấu) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 36 câu mới (`PUB37–PUB72`) | 25/30 (`83,3%`) | 22/30 (`73,3%`) | 18/30 (`60,0%`) | 4/6 | 0/6 | 1/30 | `130,5 / 171,7 ms` |
-| Toàn bộ 72 câu (`PUB01–PUB72`) | 55/60 (`91,7%`) | 52/60 (`86,7%`) | 44/60 (`73,3%`) | 10/12 | 0/12 | 1/60 | `127,5 / 161,6 ms` |
+| 36 câu mới (`PUB37–PUB72`) | 27/30 (`90,0%`) | 24/30 (`80,0%`) | 19/30 (`63,3%`) | 6/6 | 0/6 | 0/30 | `126,3 / 136,7 ms` |
+| Toàn bộ 72 câu (`PUB01–PUB72`) | 57/60 (`95,0%`) | 54/60 (`90,0%`) | 45/60 (`75,0%`) | 12/12 | 0/12 | 0/60 | `130,7 / 150,6 ms` |
 
 `R@1` tính trên câu có đáp án với `tIoU >= 0,5` (hoặc `0,7`). Các nhãn mới của `EXT13–EXT24` được soạn có tham chiếu khung hình 1 fps và dữ liệu ASR/OCR, chưa qua gán lại độc lập. Xem chi tiết 10 cấu hình, phân tích ca trượt và kiểm định chéo 24-fold `LOVO-CV` tại [`docs/Bao-cao-Thu-nghiem-Ext-VN-24.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md), [`benchmarks/ext_vn24/`](benchmarks/ext_vn24/) và [`docs/Nguon-video-Ext-VN-24.md`](docs/Nguon-video-Ext-VN-24.md).
 
-![Giao diện tìm kiếm và bảng chấm đối sánh 10 cấu hình A1-D1](assets/ui_benchmark.png)
+![Giao diện tìm kiếm và bảng chấm đối sánh 10 cấu hình A1-D1](assets/ui_benchmark_bilingual.png)
 
 ## Đối sánh 10 cấu hình trên `Ext-VN-12` (12 video, 36 truy vấn)
 

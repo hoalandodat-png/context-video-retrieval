@@ -93,7 +93,7 @@ class Siglip2Encoder:
         self._torch = torch
         self._model_id = model_id
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.processor = AutoProcessor.from_pretrained(model_id)
+        self.processor = AutoProcessor.from_pretrained(model_id, use_fast=False)
         self.model = AutoModel.from_pretrained(model_id).to(self.device)
         self.model.eval()
         self._dim = 768

@@ -672,7 +672,6 @@ def _score_clause_windows(
                     rel_sim = max(0.0, (sim_val - sem_med) / sem_span)
                     if rel_sim <= 0:
                         continue
-                adj_sim = rel_sim / (1.0 + 0.15 * (cov_norm - 1))
                 row_lang = str(row["lang"] or "").lower()[:2]
                 is_cross_lingual = (
                     is_multilingual_sem
@@ -680,6 +679,7 @@ def _score_clause_windows(
                     and row_lang in ("vi", "en")
                     and row_lang != query_lang
                 )
+                adj_sim = rel_sim if is_cross_lingual else (rel_sim / (1.0 + 0.15 * (cov_norm - 1)))
                 for w in store.windows_by_vid.get(vid, []):
                     core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
                     halo_overlap = (
@@ -709,7 +709,7 @@ def _score_clause_windows(
                 cand.rrf_score += contrib
                 cand.raw_salience = max(cand.raw_salience, float(min(1.0, max(0.0, rel_sim))))
                 if not in_halo:
-                    cand.semantic_salience = max(cand.semantic_salience, eff)
+                    cand.semantic_salience = max(cand.semantic_salience, rel_sim if is_cross_lingual else eff)
                 ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
                 if not in_halo and cand.best_image_cos < 0:
                     cand.anchor_ms = max(w.start_ms, min(w.end_ms - 1, (ev_s + ev_e) // 2))
@@ -725,7 +725,7 @@ def _score_clause_windows(
                     is_cross_lingual
                     and not in_halo
                     and rank_idx <= 4
-                    and rel_sim >= 0.85
+                    and rel_sim >= 0.70
                     and cand.text_anchor is None
                     and w.start_ms <= (ev_s + ev_e) // 2 < w.end_ms
                 ):
@@ -763,6 +763,16 @@ def _score_clause_windows(
                 and cand.best_lexical_cov >= 0.50
             ):
                 corrob = (0.45 * cand.best_lexical_cov) / (cfg.rrf_k + 1)
+                cand.speech_corrob = corrob
+                cand.rrf_score += corrob
+            elif (
+                cfg.adaptive_query_weights
+                and anchor.kind in ("ASR", "ASR_SEM")
+                and cand.semantic_salience >= 0.55
+                and any(v.channel == "ASR" and not v.in_halo and v.rank <= 5 for v in cand.votes)
+                and any(v.channel == "ASR_SEM" and not v.in_halo and v.rank <= 5 for v in cand.votes)
+            ):
+                corrob = (0.45 * max(cand.best_lexical_cov, 0.55)) / (cfg.rrf_k + 1)
                 cand.speech_corrob = corrob
                 cand.rrf_score += corrob
 
@@ -1002,6 +1012,7 @@ def _solve_dante_dp_multi_event(
     clause_candidates: list[dict[int, WindowCandidate]],
     clause_frame_maps: list[dict[int, float]],
     cfg: ExperimentConfig,
+    clause_req_nums: list[set[str]] | None = None,
 ) -> tuple[list[_RawHitCandidate], bool]:
     """Quy hoạch động tuyến tính DANTE `O(k·T)` tổng quát cho chuỗi `k >= 2` sự kiện có thứ tự."""
     num_clauses = len(clause_candidates)
@@ -1020,10 +1031,25 @@ def _solve_dante_dp_multi_event(
     for j, cmap in enumerate(clause_candidates):
         sal_floor = 0.55 * max_saliences[j]
         has_text_anchor = any(c.text_anchor is not None for c in cmap.values())
+        req_nums_j = clause_req_nums[j] if clause_req_nums and j < len(clause_req_nums) else set()
         for cand in cmap.values():
             # Khi đã định vị được cụm chữ/lời, không thay bằng một đỉnh ảnh ngẫu nhiên
-            # chỉ để thoả điều kiện thứ tự của chuỗi.
-            salient = cand.text_anchor is not None if has_text_anchor else cand.raw_salience >= sal_floor
+            # chỉ để thoả điều kiện thứ tự của chuỗi; nhưng vẫn giữ các lần xuất hiện khác
+            # của mã/số bắt buộc đã được xác thực trực tiếp trong OCR/ASR.
+            if has_text_anchor:
+                has_verified_num = bool(
+                    req_nums_j
+                    and cand.best_lexical_cov >= cfg.min_lexical_coverage
+                    and any(
+                        not ev.in_halo
+                        and ev.kind in ("ASR", "OCR", "ASR_SEM", "ASR+SEM")
+                        and req_nums_j.issubset(extract_number_or_code_tokens(ev.snippet))
+                        for ev in cand.evidences
+                    )
+                )
+                salient = cand.text_anchor is not None or has_verified_num
+            else:
+                salient = cand.raw_salience >= sal_floor
             if salient and (
                 not cfg.enable_rejection or _cand_passes_channel_floor(cand, cfg)
             ):
@@ -1154,10 +1180,12 @@ def _solve_dante_dp_multi_event(
                     cfg,
                 )
                 first, last = chain_cands[0].text_anchor, chain_cands[-1].text_anchor
-                if first and first.kind == "ASR":
+                if first and first.kind in ("ASR", "ASR_SEM"):
                     hull_start = first.at_ms
-                if last and last.kind == "ASR" and last.end_ms is not None:
+                if last and last.kind in ("ASR", "ASR_SEM") and last.end_ms is not None:
                     hull_end = min(store.videos[vid].duration_ms, last.end_ms)
+                elif last and last.kind == "OCR" and last.end_ms is not None:
+                    hull_end = min(hull_end, min(store.videos[vid].duration_ms, max(last.end_ms, anchors[-1] + 1000)))
 
             raw_rrf_sum = sum(c.rrf_score for c in chain_cands) / num_clauses
             scaled_score = raw_rrf_sum * (chain_score / num_clauses)
@@ -1319,10 +1347,10 @@ def search_index(
 
     # Mã số phải có mặt trong cùng bằng chứng của đúng vế. Kiểm tra trước DP và
     # gỡ trùng, nếu không một cửa sổ sai mã có thể loại mất cửa sổ đúng mã.
+    clause_req_nums = [set(extract_number_or_code_tokens(cl)) for cl in clauses]
     missing_number = False
     if cfg.enable_rejection and cfg.require_number_match and (cfg.enable_ocr or cfg.enable_asr):
-        for clause, cmap in zip(clauses, clause_maps):
-            required = set(extract_number_or_code_tokens(clause))
+        for required, cmap in zip(clause_req_nums, clause_maps):
             if not required or not cmap:
                 continue
             for win_id, cand in list(cmap.items()):
@@ -1338,7 +1366,7 @@ def search_index(
     excluded_by_ordering = False
     if is_multi_event:
         raw_hits, excluded_by_ordering = _solve_dante_dp_multi_event(
-            store, clause_maps, frame_maps, cfg
+            store, clause_maps, frame_maps, cfg, clause_req_nums=clause_req_nums
         )
     else:
         raw_hits = []

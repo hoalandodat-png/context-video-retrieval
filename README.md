@@ -8,7 +8,7 @@ Given a Vietnamese (with or without diacritics), English, or mixed VI–EN query
 
 The default web index (`index/bilingual-vi-en`) combines all 24 Vietnamese Wikimedia Commons videos (`EXT01–EXT24`) with 6 open-licensed English videos (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2,971 frames at 1 fps, 723 sliding windows, 728 `PySceneDetect` shots, 416 speech segments (`PhoWhisper-small` for VI + `Systran/faster-whisper-small` with `--asr-lang auto` for EN), 3,130 `VietOCR` lines, and cross-lingual `intfloat/multilingual-e5-base` embeddings.
 
-On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 queries mixing EN→EN, VI→EN, EN→VI, VI→VI, English ordering, and 4 negatives, using frozen `D1` weights from `Ext-VN-12`), `D1` achieves `20/20` (`100%`) `VR@5`, `19/20` (`95.0%`) `R@5@0.5`, `16/20` (`80.0%`) `R@1@0.5`, `13/20` (`65.0%`) `R@1@0.7`, `2/2` `Order@1`, and `0/4` false alarms.
+On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 queries mixing EN→EN, VI→EN, EN→VI, VI→VI, English ordering, and 4 negatives, using frozen `D1` weights from `Ext-VN-12`), `D1` achieves `20/20` (`100%`) `VR@5`, `20/20` (`100%`) `R@5@0.5`, `19/20` (`95.0%`) `R@1@0.5`, `14/20` (`70.0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms, and `0/20` false rejections at `113.9 ms` `p95` ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)).
 
 ## Public Evaluation on `Ext-VN-24` (24 videos, 72 queries)
 
@@ -16,12 +16,12 @@ The Vietnamese benchmark index (`index/ext-vn-24`) spans 24 Wikimedia Commons vi
 
 | Evaluation set (`D1`, frozen `Ext-VN-12` weights) | Accented `R@1 ≥ 0.5` | Unaccented `R@1 ≥ 0.5` | Accented `R@1 ≥ 0.7` | Order@1 | False alarms | False rej. | `p95` (acc / plain) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 36 new queries (`PUB37–PUB72`) | 25/30 (`83.3%`) | 22/30 (`73.3%`) | 18/30 (`60.0%`) | 4/6 | 0/6 | 1/30 | `130.5 / 171.7 ms` |
-| All 72 queries (`PUB01–PUB72`) | 55/60 (`91.7%`) | 52/60 (`86.7%`) | 44/60 (`73.3%`) | 10/12 | 0/12 | 1/60 | `127.5 / 161.6 ms` |
+| 36 new queries (`PUB37–PUB72`) | 27/30 (`90.0%`) | 24/30 (`80.0%`) | 19/30 (`63.3%`) | 6/6 | 0/6 | 0/30 | `126.3 / 136.7 ms` |
+| All 72 queries (`PUB01–PUB72`) | 57/60 (`95.0%`) | 54/60 (`90.0%`) | 45/60 (`75.0%`) | 12/12 | 0/12 | 0/60 | `130.7 / 150.6 ms` |
 
 `R@1` requires matching the target video with `tIoU >= 0.5` (or `0.7`) over positive queries. New annotations on `EXT13–EXT24` were drafted with 1 fps frames and ASR/OCR transcripts and have not yet gone through independent blind relabeling. Full 10-configuration tables, error notes, and 24-fold `LOVO-CV` results are in [`docs/Bao-cao-Thu-nghiem-Ext-VN-24.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md), [`benchmarks/ext_vn24/`](benchmarks/ext_vn24/), and [`docs/Nguon-video-Ext-VN-24.md`](docs/Nguon-video-Ext-VN-24.md).
 
-![Web search interface and 10-configuration ablation table](assets/ui_benchmark.png)
+![Web search interface and 10-configuration ablation table](assets/ui_benchmark_bilingual.png)
 
 ## 10-Configuration Ablation on `Ext-VN-12` (12 videos, 36 queries)
 

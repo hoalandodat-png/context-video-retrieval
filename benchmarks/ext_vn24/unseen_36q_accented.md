@@ -1,6 +1,6 @@
-# Khảo sát ngoài miền trên `ext-vn-24`
+# Đánh giá trên `ext-vn-24`
 
-Bộ `ext_vn24_unseen_eval.jsonl` gồm 36 truy vấn trên 24 video. Kết quả được báo cáo riêng với tập Test nghiệm thu.
+Bộ `ext_vn24_unseen_eval.jsonl` gồm 36 truy vấn trên 24 video. Kết quả trên bộ công khai, báo cáo tách riêng khỏi tập Test tự quay.
 
 | Cấu hình | VR@5 | R@5 ≥ 0,5 | R@1 ≥ 0,5 | R@5 ≥ 0,7 | R@1 ≥ 0,7 | Order@1 | Báo nhầm | Từ chối nhầm |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -11,13 +11,13 @@ Bộ `ext_vn24_unseen_eval.jsonl` gồm 36 truy vấn trên 24 video. Kết qu�
 | **B2** | 25/30 | 16/30 | 5/30 | 8/30 | 2/30 | 0/6 | 6/6 | 0/30 |
 | **B3** | 26/30 | 10/30 | 1/30 | 4/30 | 0/30 | 0/6 | 6/6 | 0/30 |
 | **B4** | 30/30 | 15/30 | 4/30 | 7/30 | 3/30 | 0/6 | 6/6 | 0/30 |
-| **C1** | 29/30 | 25/30 | 21/30 | 14/30 | 11/30 | 5/6 | 2/6 | 1/30 |
-| **C2** | 29/30 | 26/30 | 25/30 | 20/30 | 18/30 | 4/6 | 2/6 | 1/30 |
-| **D1** | 29/30 | 26/30 | 25/30 | 20/30 | 18/30 | 4/6 | 0/6 | 1/30 |
+| **C1** | 29/30 | 26/30 | 22/30 | 15/30 | 12/30 | 6/6 | 2/6 | 0/30 |
+| **C2** | 29/30 | 28/30 | 27/30 | 21/30 | 19/30 | 6/6 | 2/6 | 0/30 |
+| **D1** | 29/30 | 28/30 | 27/30 | 21/30 | 19/30 | 6/6 | 0/6 | 0/30 |
 
 D1 xử lý dấu theo từng câu `{'skipped': 36}`.
 D1 bật ghép cảnh liên tiếp.
 
-Độ trễ p95 của D1 là **130.5 ms** trên 108 lượt đo sau 5 lượt làm nóng. Chỉ đo hàm tìm kiếm cục bộ.
+Độ trễ p95 của D1 là **126.3 ms** trên 108 lượt đo sau 5 lượt làm nóng. Chỉ đo hàm tìm kiếm cục bộ.
 
 Các tệp `A1.jsonl` đến `D1.jsonl` lưu truy vấn, nhãn, kết quả và điểm từng câu. Trong `pair_results`, `null` nghĩa là thiếu câu thuận hoặc câu đảo.

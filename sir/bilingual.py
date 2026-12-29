@@ -207,17 +207,21 @@ _EN_TENS: dict[str, int] = {
 
 def extract_english_spoken_numbers(text: str) -> set[str]:
     """Chuẩn hóa số đọc bằng chữ tiếng Anh >= 10 (vd 'twenty five' -> '25', 'two hundred ten' -> '210')."""
+    lang = detect_query_language(text)
     norm = re.sub(r"[-]+", " ", text.lower())
     toks = [m.group(0) for m in re.finditer(r"[a-z]+", norm)]
     out: set[str] = set()
     n = len(toks)
     i = 0
 
-    def _sub100(pos: int) -> tuple[int, int]:
+    def _sub100(pos: int, *, allow_bare_ten: bool = False) -> tuple[int, int]:
         if pos >= n:
             return 0, pos
         w = toks[pos]
         if w in _EN_TEENS:
+            # Tránh nhầm 'tên' viết không dấu ('ten') trong câu tiếng Việt thành số 10
+            if w == "ten" and not allow_bare_ten and lang != "en":
+                return 0, pos
             return _EN_TEENS[w], pos + 1
         if w in _EN_TENS:
             val = _EN_TENS[w]
@@ -232,7 +236,7 @@ def extract_english_spoken_numbers(text: str) -> set[str]:
             j = i + 2
             if j < n and toks[j] == "and":
                 j += 1
-            sub, j2 = _sub100(j)
+            sub, j2 = _sub100(j, allow_bare_ten=True)
             if j2 > j:
                 val += sub
                 j = j2

@@ -2,14 +2,14 @@
 
 ## Kết quả chính
 
-Giữ nguyên [D1](../configs/D1.yaml) với [trọng số huấn luyện trên 12 video đầu](../configs/reranker_d1.json). Trên 30 truy vấn có đáp án thuộc 12 video bổ sung, hệ thống trả về đúng đoạn ở hạng đầu cho **25 câu có dấu (83,3%)** và **22 câu không dấu (73,3%)**. Cả hai lượt đều từ chối đúng 6 câu bẫy, đồng thời bỏ sót 1 câu có đáp án.
+Giữ nguyên [D1](../configs/D1.yaml) với [trọng số huấn luyện trên 12 video đầu](../configs/reranker_d1.json). Trên 30 truy vấn có đáp án thuộc 12 video bổ sung, hệ thống trả về đúng đoạn ở hạng đầu cho **27 câu có dấu (90,0%)** và **24 câu không dấu (80,0%)**. Cả hai lượt đều đạt **6/6 `Order@1`**, từ chối đúng 6 câu bẫy và **0 câu bị từ chối nhầm**.
 
 | Bộ câu | Dạng nhập | VR@5 | R@5 ≥ 0,5 | R@1 ≥ 0,5 | R@1 ≥ 0,7 | Order@1 | Báo nhầm | Từ chối nhầm | p95 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| [36 câu](../benchmarks/ext_vn24/unseen_36q_accented.md) | Có dấu | 29/30 | 26/30 | 25/30 | 18/30 | 4/6 | 0/6 | 1/30 | 130,5 ms |
-| [36 câu](../benchmarks/ext_vn24/unseen_36q_unaccented.md) | Không dấu | 29/30 | 25/30 | 22/30 | 15/30 | 4/6 | 0/6 | 1/30 | 171,7 ms |
-| [72 câu](../benchmarks/ext_vn24/full_72q_accented.md) | Có dấu | 59/60 | 56/60 | 55/60 | 44/60 | 10/12 | 0/12 | 1/60 | 127,5 ms |
-| [72 câu](../benchmarks/ext_vn24/full_72q_unaccented.md) | Không dấu | 59/60 | 55/60 | 52/60 | 42/60 | 10/12 | 0/12 | 1/60 | 161,6 ms |
+| [36 câu](../benchmarks/ext_vn24/unseen_36q_accented.md) | Có dấu | 29/30 | 28/30 | 27/30 | 19/30 | 6/6 | 0/6 | 0/30 | 126,3 ms |
+| [36 câu](../benchmarks/ext_vn24/unseen_36q_unaccented.md) | Không dấu | 29/30 | 27/30 | 24/30 | 16/30 | 6/6 | 0/6 | 0/30 | 136,7 ms |
+| [72 câu](../benchmarks/ext_vn24/full_72q_accented.md) | Có dấu | 59/60 | 58/60 | 57/60 | 45/60 | 12/12 | 0/12 | 0/60 | 130,7 ms |
+| [72 câu](../benchmarks/ext_vn24/full_72q_unaccented.md) | Không dấu | 59/60 | 57/60 | 54/60 | 43/60 | 12/12 | 0/12 | 0/60 | 150,6 ms |
 
 R@1 và R@5 xét đoạn đúng video và đủ tỉ lệ giao trên hợp theo thời gian (tIoU). VR@5 kiểm tra mã video trước cổng từ chối. Order@1 kiểm tra thêm mốc của từng sự kiện. Các số đếm truy xuất dùng mẫu số là số câu có đáp án. Độ trễ p95 đo hàm tìm kiếm cục bộ trên RTX 2070, Python 3.12.14, sau 5 lượt làm nóng và 3 lượt xáo trộn mỗi câu. Thời gian tải mô hình và tải video nằm ngoài phép đo.
 
@@ -28,12 +28,11 @@ R@1 và R@5 xét đoạn đúng video và đủ tỉ lệ giao trên hợp theo 
 | Chữ trên hình | 9 | 9 | 8 |
 | Lời nói | 9 | 8 | 7 |
 | Hình ảnh | 6 | 4 | 3 |
-| Thứ tự | 6 | 4 | 4 |
+| Thứ tự | 6 | 6 | 6 |
 
-- **PUB48 và PUB55** đều chọn nhầm EXT11. Ở PUB55, đoạn đúng của EXT16 vẫn nằm trong 5 kết quả đầu.
+- **PUB48 và PUB55** đều chọn nhầm EXT11. Ở PUB55, đoạn đúng của EXT16 vẫn nằm trong 5 kết quả đầu (`tIoU@5 = 0,887`).
 - **PUB58** trả đúng video chợ Hội An nhưng lấy cảnh ở giây 94,733–102,733. Người bán đeo găng xanh xuất hiện ở giây 68,5–73,2.
-- **PUB62** bị từ chối với lý do `excluded_by_ordering` dù trên hình có tàu 186 và sau đó là tàu 187. Cần kiểm tra các mốc ứng viên OCR dùng cho từng vế.
-- **PUB65** có hai mốc dự đoán ở giây 48 và 52. Đoạn bao dự đoán là 46,767–56 giây, so với nhãn 45,1–52,1 giây. tIoU đạt 0,4893, thấp hơn ngưỡng 0,5.
+- **PUB62 và PUB65** đạt đúng sau khi giữ các lần xuất hiện sớm của mã số lặp trong DP đa sự kiện (`186 → 187`, `tIoU = 0,750` ở EXT14) và kẹp biên cuối theo thẻ phụ đề OCR (`tIoU = 0,675` ở EXT22).
 - **PUB37, PUB47 và PUB59** chỉ trượt khi bỏ dấu. Ở PUB37, hệ thống khôi phục “Đà Nẵng” thành “đã nâng”. Ở PUB59, “kiệu có rèm” trở thành “kiệu cỏ rèm”. Đây là các sai khác quan sát được, chưa tách riêng ảnh hưởng nhân quả của từng bước.
 
 Đối chiếu kết quả từng câu trong hai bảng [có dấu](../benchmarks/ext_vn24/D1_accented.csv) và [không dấu](../benchmarks/ext_vn24/D1_unaccented.csv). Các cột thời gian dùng mili giây và khoảng nửa mở `[start_ms, end_ms)`.

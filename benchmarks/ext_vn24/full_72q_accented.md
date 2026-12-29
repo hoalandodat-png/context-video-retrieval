@@ -1,6 +1,6 @@
-# Khảo sát ngoài miền trên `ext-vn-24`
+# Đánh giá trên `ext-vn-24`
 
-Bộ `ext_vn24_eval.jsonl` gồm 72 truy vấn trên 24 video. Kết quả được báo cáo riêng với tập Test nghiệm thu.
+Bộ `ext_vn24_eval.jsonl` gồm 72 truy vấn trên 24 video. Kết quả trên bộ công khai, báo cáo tách riêng khỏi tập Test tự quay.
 
 | Cấu hình | VR@5 | R@5 ≥ 0,5 | R@1 ≥ 0,5 | R@5 ≥ 0,7 | R@1 ≥ 0,7 | Order@1 | Báo nhầm | Từ chối nhầm |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -11,13 +11,13 @@ Bộ `ext_vn24_eval.jsonl` gồm 72 truy vấn trên 24 video. Kết quả đư�
 | **B2** | 54/60 | 28/60 | 10/60 | 11/60 | 3/60 | 0/12 | 12/12 | 0/60 |
 | **B3** | 52/60 | 23/60 | 10/60 | 11/60 | 4/60 | 0/12 | 12/12 | 0/60 |
 | **B4** | 60/60 | 28/60 | 10/60 | 9/60 | 4/60 | 0/12 | 12/12 | 0/60 |
-| **C1** | 59/60 | 54/60 | 48/60 | 31/60 | 28/60 | 11/12 | 6/12 | 1/60 |
-| **C2** | 59/60 | 56/60 | 55/60 | 46/60 | 44/60 | 10/12 | 6/12 | 1/60 |
-| **D1** | 59/60 | 56/60 | 55/60 | 46/60 | 44/60 | 10/12 | 0/12 | 1/60 |
+| **C1** | 59/60 | 55/60 | 49/60 | 32/60 | 29/60 | 12/12 | 6/12 | 0/60 |
+| **C2** | 59/60 | 58/60 | 57/60 | 47/60 | 45/60 | 12/12 | 6/12 | 0/60 |
+| **D1** | 59/60 | 58/60 | 57/60 | 47/60 | 45/60 | 12/12 | 0/12 | 0/60 |
 
 D1 xử lý dấu theo từng câu `{'skipped': 72}`.
 D1 bật ghép cảnh liên tiếp.
 
-Độ trễ p95 của D1 là **127.5 ms** trên 216 lượt đo sau 5 lượt làm nóng. Chỉ đo hàm tìm kiếm cục bộ.
+Độ trễ p95 của D1 là **130.7 ms** trên 216 lượt đo sau 5 lượt làm nóng. Chỉ đo hàm tìm kiếm cục bộ.
 
 Các tệp `A1.jsonl` đến `D1.jsonl` lưu truy vấn, nhãn, kết quả và điểm từng câu. Trong `pair_results`, `null` nghĩa là thiếu câu thuận hoặc câu đảo.

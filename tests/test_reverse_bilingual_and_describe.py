@@ -539,3 +539,52 @@ def test_bidirectional_video_upload_describe_and_description_to_video(
     # Payload lỗi -> 422
     assert client.post("/api/describe/upload", json={"frames_base64": []}).status_code == 422
     assert client.post("/api/search/by-description", json={"description": " "}).status_code == 422
+
+
+def test_unaccented_vietnamese_ten_guard_and_repeated_number_order_dp(tmp_path: Path) -> None:
+    # Từ 'tên' viết không dấu ('ten') trong câu tiếng Việt không bị hiểu nhầm thành số 10
+    assert extract_english_spoken_numbers("bang ten chau thuy giam doc bao tang") == set()
+    assert extract_number_or_code_tokens("ten tau 186 da nang tren bang ron") == ["186"]
+    assert extract_english_spoken_numbers("ten people standing in the room") == {"10"}
+    assert extract_english_spoken_numbers("two hundred ten") == {"210"}
+
+    # Chuỗi đa sự kiện có mã số lặp lại ở cuối video vẫn ghép đúng lần xuất hiện sớm (186 -> 187)
+    # và kẹp biên cuối theo thẻ phụ đề OCR
+    enc = DeterministicBagEncoder(dim=64)
+    frames = [FrameRecord("V01", s * 1000, f"V01_{s:04d}.jpg") for s in range(40)]
+    vecs = enc.encode_texts(["submarine harbor scene"] * 40)
+    shots = [ShotRecord("V01", 0, 14_000), ShotRecord("V01", 14_000, 28_000), ShotRecord("V01", 28_000, 40_000)]
+    evidences = [
+        RawEvidenceRecord("V01", "OCR", 4_000, 8_000, "186 DA NANG", conf=0.95),
+        RawEvidenceRecord("V01", "OCR", 10_000, 13_000, "187 BA RIA VUNG TAU", conf=0.95),
+        RawEvidenceRecord("V01", "OCR", 32_000, 36_000, "TAU NGAM MANG SO 186 DA NANG", conf=0.98),
+    ]
+    idx_dir = build_index_atomic(
+        tmp_path / "index" / "order-repeat-num",
+        version="order-repeat-num",
+        split="dev",
+        encoder_id=enc.encoder_id,
+        videos=[VideoRecord("V01", "playback/V01.mp4", 40_000, "SG1", "dev", "CC BY", "s1")],
+        frames=frames,
+        frame_vectors=vecs,
+        evidences=evidences,
+        shots=shots,
+    )
+    store = IndexStore.open(idx_dir, verify_hashes=True)
+    try:
+        cfg_d1 = ExperimentConfig.from_yaml(ROOT / "configs" / "D1.yaml").model_copy(
+            update={"use_learned_reranker": False, "min_rrf_score": 0.002, "min_peak_to_median_margin": 0.0}
+        )
+        resp = search_index(
+            store,
+            "Tàu ngầm mang số 186 Đà Nẵng rồi tới tàu 187 Bà Rịa Vũng Tàu",
+            cfg_d1,
+            image_encoder=enc,
+        )
+        assert resp.status == "ok"
+        hit = resp.hits[0]
+        assert hit.vid == "V01"
+        assert len(hit.anchors_ms) == 2 and hit.anchors_ms[0] < hit.anchors_ms[1]
+        assert hit.end_ms <= 14_000
+    finally:
+        store.close()
