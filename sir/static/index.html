@@ -27,30 +27,31 @@
     outline: 2px solid var(--teal); outline-offset: 2px;
   }
   header {
-    background: var(--teal-dark); color: #fff; padding: 12px 22px;
+    background: #991b1b; color: #fff; padding: 12px 22px;
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
   }
+  header :is(select, button, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: 0.01em; }
   .toolbar-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .toolbar-top label { font-size: 0.8rem; color: #b8e5df; font-weight: 600; }
+  .toolbar-top label { font-size: 0.8rem; color: #fde2e2; font-weight: 600; }
   .toolbar-top select {
-    height: 30px; padding: 0 9px; border-radius: 5px; border: 1px solid #30606d;
-    background: #133e4a; color: #fff; font-weight: 600; font-size: 0.81rem;
+    height: 30px; padding: 0 9px; border-radius: 5px; border: 1px solid #dc5b5b;
+    background: #7f1d1d; color: #fff; font-weight: 600; font-size: 0.81rem;
   }
   .lang-switch {
-    display: inline-flex; border: 1px solid #30606d; border-radius: 999px;
-    overflow: hidden; background: #133e4a;
+    display: inline-flex; border: 1px solid #dc5b5b; border-radius: 999px;
+    overflow: hidden; background: #7f1d1d;
   }
   .lang-switch button {
-    background: transparent; color: #b8e5df; border: none; border-radius: 0;
+    background: transparent; color: #fecaca; border: none; border-radius: 0;
     padding: 4px 9px; font-size: 0.76rem; font-weight: 700; line-height: 1.2;
   }
   .lang-switch button[aria-pressed="true"] {
-    background: var(--teal); color: #fff;
+    background: #dc2626; color: #fff;
   }
   .badge {
-    font-size: 0.79rem; background: rgba(255,255,255,0.14);
-    padding: 4px 10px; border-radius: 999px; color: #9ee6dc; font-weight: 600;
+    font-size: 0.79rem; background: rgba(255,255,255,0.16);
+    padding: 4px 10px; border-radius: 999px; color: #fff5f5; font-weight: 600;
   }
   main {
     max-width: 1480px; margin: 14px auto; padding: 0 18px;
@@ -217,7 +218,7 @@
     <label for="configSelector" data-i18n="lbl_config">Cấu hình:</label>
     <select id="configSelector" name="configSelector"></select>
     <span class="badge" id="healthBadge" data-i18n="connecting">Đang kết nối...</span>
-    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#1b4d5c;color:#ffe0a3">Google Drive</a>
+    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#7f1d1d;color:#fde68a;border:1px solid #dc5b5b">Google Drive</a>
     <div class="lang-switch" role="group" aria-label="Ngôn ngữ giao diện">
       <button type="button" id="langViBtn" aria-pressed="true">VI</button>
       <button type="button" id="langEnBtn" aria-pressed="false">EN</button>
