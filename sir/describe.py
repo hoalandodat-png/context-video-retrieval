@@ -586,6 +586,108 @@ def describe_video(
 
     endpoint = (req.vlm_endpoint or os.environ.get("SIR_VLM_ENDPOINT", "")).strip()
     model_name = (req.vlm_model or os.environ.get("SIR_VLM_MODEL", "qwen2.5vl:3b")).strip()
+
+    # Nếu chỉ mục đã đánh sẵn mô tả VLM song ngữ (`caption_vi || caption_en` trong bảng `evidence`),
+    # dựng trực tiếp phản hồi VLM ngay cả trên máy mới chưa có tệp đệm cục bộ.
+    if not req.force_refresh and (req.mode == "auto" or (req.mode == "vlm" and not endpoint)):
+        with closing(store.connect_ro()) as conn:
+            pre_caps = conn.execute(
+                "SELECT start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'CAPTION' ORDER BY start_ms ASC",
+                (vid,),
+            ).fetchall()
+            if pre_caps and any(" || " in str(r["raw_text"]) for r in pre_caps):
+                pre_asr = [
+                    (int(r["start_ms"]), int(r["end_ms"]), str(r["raw_text"]).strip())
+                    for r in conn.execute(
+                        "SELECT start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'ASR' ORDER BY start_ms ASC",
+                        (vid,),
+                    )
+                ]
+                pre_ocr = [
+                    (int(r["start_ms"]), int(r["end_ms"]), str(r["raw_text"]).strip())
+                    for r in conn.execute(
+                        "SELECT start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'OCR' ORDER BY start_ms ASC",
+                        (vid,),
+                    )
+                ]
+                frames_v = store.frames_by_vid.get(vid, [])
+                pre_scenes: list[SceneCaptionRecord] = []
+                pre_vecs: list[np.ndarray] = []
+                for sc_i, cr in enumerate(pre_caps):
+                    s_ms, e_ms = int(cr["start_ms"]), int(cr["end_ms"])
+                    parts = [p.strip() for p in str(cr["raw_text"]).split(" || ", 1)]
+                    c_vi = parts[0]
+                    c_en = parts[1] if len(parts) > 1 and parts[1] else parts[0]
+                    seg_f = [f for f in frames_v if s_ms <= f[1] < e_ms]
+                    if not seg_f and frames_v:
+                        mid = (s_ms + e_ms) // 2
+                        seg_f = [min(frames_v, key=lambda f: abs(f[1] - mid))]
+                    n_pick = min(len(seg_f), 4)
+                    picked = (
+                        [seg_f[int(i)] for i in np.linspace(0, len(seg_f) - 1, n_pick, dtype=int)]
+                        if n_pick > 0
+                        else []
+                    )
+                    fids = [f[0] for f in seg_f] or [f[0] for f in picked]
+                    s_vec = (
+                        l2_normalize_rows(np.mean(np.asarray(store.vectors[fids], dtype=np.float32), axis=0))
+                        if fids
+                        else np.zeros(store.dim, dtype=np.float32)
+                    )
+                    pre_vecs.append(s_vec)
+                    s_asr = " ".join(t for (a, b, t) in pre_asr if min(e_ms, b) > max(s_ms, a)).strip()
+                    s_ocr = " | ".join(dict.fromkeys(t for (a, b, t) in pre_ocr if min(e_ms, b) > max(s_ms, a))).strip()
+                    pre_scenes.append(
+                        SceneCaptionRecord(
+                            scene_id=sc_i,
+                            vid=vid,
+                            start_ms=s_ms,
+                            end_ms=e_ms,
+                            caption_vi=c_vi,
+                            caption_en=c_en,
+                            actions=_extract_actions(s_asr or c_vi, s_ocr),
+                            entities=_extract_entities(f"{s_ocr} {s_asr} {c_vi}"),
+                            asr_text=s_asr,
+                            ocr_text=s_ocr,
+                            source="vlm",
+                            keyframe_thumbs=[f"/thumb/{store.version}/{f[2].lstrip('/')}" for f in picked],
+                        )
+                    )
+                pre_chapters = _segment_chapters(pre_scenes, pre_vecs)
+                clean_asr = [t for (_, _, t) in pre_asr if _is_clean_asr_snippet(t)]
+                clean_ocr: list[str] = []
+                for (_, _, t) in pre_ocr:
+                    if _is_clean_ocr_snippet(t) and t not in clean_ocr:
+                        clean_ocr.append(t)
+                key_speech = " ".join(clean_asr[:2])[:180].strip() or (clean_ocr[0][:100].strip() if clean_ocr else "")
+                vis_vi = " ".join(sc.caption_vi for sc in pre_scenes[:2])[:260].strip()
+                vis_en = " ".join(sc.caption_en for sc in pre_scenes[:2])[:260].strip()
+                sum_vi = f"Video {vid} dài {format_mm_ss(dur_ms)}, gồm {len(pre_scenes)} cảnh mô tả bởi Qwen2.5-VL."
+                if key_speech:
+                    sum_vi += f' Nội dung chính: "{key_speech}".'
+                if vis_vi:
+                    sum_vi += f" Hình ảnh: {vis_vi}"
+                sum_en = f"Video {vid} ({format_mm_ss(dur_ms)}), {len(pre_scenes)} Qwen2.5-VL captioned scenes."
+                if key_speech:
+                    sum_en += f' Key transcript: "{key_speech}".'
+                if vis_en:
+                    sum_en += f" Visuals: {vis_en}"
+                pre_resp = VideoDescriptionResponse(
+                    index=store.version,
+                    vid=vid,
+                    duration_ms=dur_ms,
+                    mode_used="vlm",
+                    model_used="Qwen2.5-VL-7B-Instruct-bnb-4bit (pre-indexed)",
+                    cached=True,
+                    summary_vi=sum_vi,
+                    summary_en=sum_en,
+                    chapters=pre_chapters,
+                    scenes=pre_scenes,
+                    elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                )
+                cache.save(pre_resp)
+                return pre_resp
+
     try_vlm = req.mode == "vlm" or (req.mode == "auto" and bool(endpoint))
     if req.mode == "vlm" and not endpoint:
         endpoint = "http://127.0.0.1:11434/api/chat"
@@ -823,13 +925,14 @@ _VISUAL_CONCEPTS: tuple[tuple[str, str, str], ...] = (
 
 _CONCEPT_VEC_CACHE: dict[str, np.ndarray] = {}
 _DESC_BOILERPLATE_RE = re.compile(
-    r"(?:Video\s+\w+\s+(?:dài\s+\d+:\d+|(?:\(\d+:\d+\)))[^.:\n]*[.:]?|"
+    r"(?:Video\s+\w+\s+(?:dài\s+\d+:\d+|(?:\(\d+:\d+\)))[^\n]*?(?:chương|chapters|Qwen[\d.]+-VL(?:\s+captioned\s+scenes)?)\.?|"
+    r"Video\s+\w+\s+(?:dài\s+\d+:\d+|(?:\(\d+:\d+\)))[^.:\n]*[.:]?|"
     r"Tệp\s+'[^']+'\s*\([^)]*\)\s*nổi bật với bối cảnh:|"
     r"Uploaded clip\s+'[^']+'\s*\([^)]*\)\s*primarily depicts|"
     r"Ngữ cảnh khớp gần nhất trong kho\s*\([^)]*\):|"
     r"Closest archive context\s*\([^)]*\):|"
     r"Bối cảnh trực quan\s*\[[^\]]+\]:|Visual scene\s*\[[^\]]+\]:|"
-    r"Bối cảnh:|Chủ đề:|Nội dung chính:|Visual context:|Key topics:|Key transcript:|"
+    r"Hình ảnh:|Visuals:|Bối cảnh:|Chủ đề:|Nội dung chính:|Visual context:|Key topics:|Key transcript:|"
     r"Trên hình hiển thị:|Lời thoại:|On-screen text:|Speech transcript\s*(?:\([^)]*\))?:|"
     r"Chương\s+\d+\s*:|Chapter\s+\d+\s*(?:\([^)]*\))?:)",
     re.IGNORECASE,

@@ -101,7 +101,16 @@ def _resolve_default_index_and_data(
         )
         return chosen_idx, chosen_data
 
-    for cand_name in ("dev-v1", "test-v1", "bilingual-vi-en", "ext-vn-24", "ext-vn-12", "public-vn-v1", "demo-smoke"):
+    for cand_name in (
+        "dev-v1",
+        "test-v1",
+        "bilingual-so400m-vlm",
+        "bilingual-vi-en",
+        "ext-vn-24",
+        "ext-vn-12",
+        "public-vn-v1",
+        "demo-smoke",
+    ):
         cand_idx = project_root / "index" / cand_name
         if (cand_idx / "manifest.json").is_file():
             chosen_data = _infer_data_root_for_index(
@@ -153,7 +162,7 @@ class AppRuntime:
         expected_enc = explicit_img_enc.encoder_id if explicit_img_enc is not None else None
         new_store = IndexStore.open(new_idx_dir, expected_encoder_id=expected_enc)
 
-        # Dùng lại bộ mã hóa đã nạp trên GPU nếu cùng model_id để không phải nạp lại.
+        # Dùng lại bộ mã hóa đã nạp trên GPU nếu cùng model_id; giải phóng VRAM cũ khi đổi mô hình ảnh.
         enc_id = str(new_store.manifest["encoder_id"])
         if explicit_img_enc is not None:
             img_enc = explicit_img_enc
@@ -162,6 +171,16 @@ class AppRuntime:
         elif enc_id.startswith("mock/"):
             img_enc = DeterministicBagEncoder(dim=new_store.dim, encoder_id=enc_id)
         else:
+            if self.image_encoder is not None:
+                self.image_encoder = None
+                import gc
+                gc.collect()
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:
+                    pass
             img_enc = Siglip2Encoder(model_id=enc_id)
 
         txt_enc: TextSemanticEncoderProtocol | None = None
@@ -423,7 +442,7 @@ def create_app(
                 {"label": "6. Đảo thứ tự (Từ chối D1)", "label_en": "6. Reversed order (D1 reject)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
                 {"label": "7. Sai mã số (Từ chối D1)", "label_en": "7. Wrong code (D1 reject)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
             ]
-            if store.version in ("ext-vn-24", "bilingual-vi-en"):
+            if store.version in ("ext-vn-24", "bilingual-vi-en", "bilingual-so400m-vlm"):
                 examples.extend([
                     {"label": "8. Nhật thực", "label_en": "8. Solar eclipse", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
                     {"label": "9. Bảo tàng di sản", "label_en": "9. Heritage museum", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
@@ -431,7 +450,7 @@ def create_app(
                     {"label": "11. Anh → Việt (Rửa tay)", "label_en": "11. EN → VI (Hand washing)", "query": "washing hands with soap and water"},
                     {"label": "12. Anh → Việt (Nhật thực)", "label_en": "12. EN → VI (Solar eclipse)", "query": "solar eclipse crescent in the sky"},
                 ])
-            if store.version == "bilingual-vi-en":
+            if store.version in ("bilingual-vi-en", "bilingual-so400m-vlm"):
                 examples.extend([
                     {"label": "13. Video Anh (Đi chung xe)", "label_en": "13. EN Video (Ridesharing)", "query": "one car serving 30 people instead of 30 cars"},
                     {"label": "14. Video Anh (Toàn cầu hóa)", "label_en": "14. EN Video (Globalization)", "query": "diversifying supply chains and globalization differently"},
@@ -500,6 +519,7 @@ def create_app(
         if store.manifest.get("split") == "test":
             raise HTTPException(status_code=403, detail="Tập Test chỉ được chấm bằng quy trình locked-test.")
         label_candidates = {
+            "bilingual-so400m-vlm": project_root / "labels" / "bilingual_vi_en_eval.jsonl",
             "bilingual-vi-en": project_root / "labels" / "bilingual_vi_en_eval.jsonl",
             "ext-vn-24": project_root / "labels" / "ext_vn24_eval.jsonl",
             "ext-vn-12": project_root / "labels" / "ext_vn12_eval.jsonl",

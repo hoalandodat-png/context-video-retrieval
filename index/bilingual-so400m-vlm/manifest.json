@@ -1,0 +1,28 @@
+{
+  "version": "bilingual-so400m-vlm",
+  "split": "ext",
+  "encoder_id": "google/siglip2-so400m-patch14-384",
+  "dim": 1152,
+  "text_encoder_id": "intfloat/multilingual-e5-base",
+  "text_dim": 768,
+  "tokenizer_id": "vi-syllable-bigram-v2",
+  "window_cfg": {
+    "window_ms": 8000,
+    "stride_ms": 4000
+  },
+  "counts": {
+    "videos": 30,
+    "frames": 2971,
+    "windows": 723,
+    "asr": 416,
+    "ocr": 3130,
+    "shots": 728,
+    "caption": 166
+  },
+  "file_hashes": {
+    "index.db": "77e8b1d04cbd9014456a9b5e6a7427a1fd39d2dfe7bac43357b42caa912d81cd",
+    "vectors.f32.npy": "6684b9db3d3b135bf85b1324d2ee94acae4cd2be82486df668bf3a842e7e39e2",
+    "text_vectors.f32.npy": "bce859990968eabd5d95d52020a7dbd4509723092210235304c877478985a644",
+    "text_evidence_ids.i64.npy": "b078925f1787ca1da7c45bae04b6338773a36afe680c304653b5ef7e5fa44da3"
+  }
+}

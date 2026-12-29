@@ -110,6 +110,13 @@ def indexable_asr_records(records: list[RawEvidenceRecord]) -> list[RawEvidenceR
     return [e for e in records if e.kind == "ASR" and tokenize_with_bigrams(e.raw_text)[0]]
 
 
+def indexable_semantic_records(records: list[RawEvidenceRecord]) -> list[RawEvidenceRecord]:
+    """Trả danh sách đoạn ASR theo sau bởi CAPTION giữ đúng thứ tự để nhúng song song vào `text_vectors`."""
+    asrs = [e for e in records if e.kind == "ASR" and tokenize_with_bigrams(e.raw_text)[0]]
+    caps = [e for e in records if e.kind == "CAPTION" and tokenize_with_bigrams(e.raw_text)[0]]
+    return asrs + caps
+
+
 def preprocess_ocr_records(
     records: list[RawEvidenceRecord],
     min_conf: float = 0.5,
@@ -248,10 +255,16 @@ def build_index_atomic(
     caption_records = [e for e in evidences if e.kind == "CAPTION" and tokenize_with_bigrams(e.raw_text)[0]]
     all_evidences = asr_records + ocr_records + caption_records
 
+    embed_captions = False
     if asr_text_vectors is not None:
-        if asr_text_vectors.shape[0] != len(asr_records):
+        if asr_text_vectors.shape[0] == len(asr_records):
+            embed_captions = False
+        elif caption_records and asr_text_vectors.shape[0] == len(asr_records) + len(caption_records):
+            embed_captions = True
+        else:
             raise IndexIntegrityError(
-                f"Số hàng asr_text_vectors ({asr_text_vectors.shape[0]}) != số đoạn ASR ({len(asr_records)})"
+                f"Số hàng asr_text_vectors ({asr_text_vectors.shape[0]}) != số đoạn ASR ({len(asr_records)}) "
+                f"hoặc ASR+CAPTION ({len(asr_records) + len(caption_records)})"
             )
         validate_l2_normalized(asr_text_vectors, "text_vectors.f32.npy")
 
@@ -403,6 +416,7 @@ def build_index_atomic(
 
             # Ghi bằng chứng ASR + OCR + CAPTION (lưu số cửa sổ giao nhau và ngôn ngữ từng đoạn)
             asr_evidence_ids: list[int] = []
+            caption_evidence_ids: list[int] = []
             ocr_count = 0
             caption_count = 0
             for ev in all_evidences:
@@ -446,6 +460,7 @@ def build_index_atomic(
                 elif ev.kind == "OCR":
                     ocr_count += 1
                 else:
+                    caption_evidence_ids.append(ev_id)
                     caption_count += 1
 
             conn.commit()
@@ -458,14 +473,26 @@ def build_index_atomic(
         }
 
         if asr_text_vectors is not None:
-            if len(asr_evidence_ids) != asr_text_vectors.shape[0]:
-                raise IndexIntegrityError("Lệch số đoạn ASR sau bước tách token")
+            sem_ids = asr_evidence_ids + caption_evidence_ids if embed_captions else asr_evidence_ids
+            if len(sem_ids) != asr_text_vectors.shape[0]:
+                raise IndexIntegrityError("Lệch số đoạn ngữ nghĩa sau bước tách token")
             tvec_path = tmp_dir / "text_vectors.f32.npy"
             tids_path = tmp_dir / "text_evidence_ids.i64.npy"
             np.save(tvec_path, asr_text_vectors)
-            np.save(tids_path, np.asarray(asr_evidence_ids, dtype=np.int64))
+            np.save(tids_path, np.asarray(sem_ids, dtype=np.int64))
             file_hashes["text_vectors.f32.npy"] = sha256_file(tvec_path)
             file_hashes["text_evidence_ids.i64.npy"] = sha256_file(tids_path)
+
+        counts_dict: dict[str, int] = {
+            "videos": len(videos),
+            "frames": len(frames),
+            "windows": total_windows,
+            "asr": len(asr_evidence_ids),
+            "ocr": ocr_count,
+            "shots": len(shots) if shots is not None else len(videos),
+        }
+        if caption_count > 0:
+            counts_dict["caption"] = caption_count
 
         manifest = {
             "version": version,
@@ -476,14 +503,7 @@ def build_index_atomic(
             "text_dim": int(asr_text_vectors.shape[1]) if asr_text_vectors is not None else 0,
             "tokenizer_id": TOKENIZER_ID,
             "window_cfg": {"window_ms": window_ms, "stride_ms": stride_ms},
-            "counts": {
-                "videos": len(videos),
-                "frames": len(frames),
-                "windows": total_windows,
-                "asr": len(asr_evidence_ids),
-                "ocr": ocr_count,
-                "shots": len(shots) if shots is not None else len(videos),
-            },
+            "counts": counts_dict,
             "file_hashes": file_hashes,
         }
         (tmp_dir / "manifest.json").write_text(

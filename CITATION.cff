@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/hoalandodat-png/context-video-retrieval"
 url: "https://github.com/hoalandodat-png/context-video-retrieval"
 license: "Apache-2.0"
-version: "0.6.0"
+version: "0.7.0"
 date-released: "2026-12-30"
 keywords:
   - "video corpus moment retrieval"

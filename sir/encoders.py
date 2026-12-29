@@ -20,6 +20,7 @@ from sir.vietnamese import extract_syllables, fold_vietnamese_ascii, normalize_n
 
 
 SIGLIP2_MODEL_ID = "google/siglip2-base-patch16-224"
+SIGLIP2_SO400M_MODEL_ID = "google/siglip2-so400m-patch14-384"
 DEFAULT_TEXT_EMBED_ID = "dangvantuan/vietnamese-document-embedding"
 PHOWHISPER_CT2_MODEL_ID = "mad1999/pho-whisper-small-ct2"
 PHOWHISPER_MODEL_ID = "vinai/PhoWhisper-small"
@@ -80,7 +81,7 @@ class TextSemanticEncoderProtocol(Protocol):
 
 
 class Siglip2Encoder:
-    """Mã hóa khung hình và câu truy vấn bằng `google/siglip2-base-patch16-224` (768 chiều).
+    """Mã hóa khung hình và câu truy vấn bằng SigLIP 2 (hỗ trợ cả Base 768d và SO400M-384 1152d).
 
     Lưu ý: `Siglip2TextConfig` gốc đặt `max_length` rất lớn nên bắt buộc truyền tường minh
     `padding="max_length", max_length=64, truncation=True` và chuẩn hóa NFC + chữ thường.
@@ -93,10 +94,20 @@ class Siglip2Encoder:
         self._torch = torch
         self._model_id = model_id
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        use_fp16 = self.device.startswith("cuda") and any(
+            tag in model_id.lower() for tag in ("so400m", "large", "giant")
+        )
+        self._dtype = torch.float16 if use_fp16 else torch.float32
         self.processor = AutoProcessor.from_pretrained(model_id, use_fast=False)
-        self.model = AutoModel.from_pretrained(model_id).to(self.device)
+        self.model = AutoModel.from_pretrained(model_id, dtype=self._dtype).to(self.device)
         self.model.eval()
-        self._dim = 768
+        vis_cfg = getattr(self.model.config, "vision_config", None)
+        txt_cfg = getattr(self.model.config, "text_config", None)
+        self._dim = int(
+            getattr(vis_cfg, "hidden_size", 0)
+            or getattr(txt_cfg, "hidden_size", 0)
+            or 768
+        )
 
     @property
     def encoder_id(self) -> str:
@@ -119,45 +130,53 @@ class Siglip2Encoder:
             truncation=True,
             return_tensors="pt",
         )
-        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        inputs = {
+            k: (v.to(self.device, dtype=self._dtype) if torch.is_floating_point(v) else v.to(self.device))
+            for k, v in inputs.items()
+        }
         with torch.no_grad():
             feats = self.model.get_text_features(**inputs)
         arr = feats.detach().cpu().numpy().astype(np.float32)
-        if arr.shape[-1] != 768:
-            raise RuntimeError(f"SigLIP 2 trả chiều {arr.shape[-1]} != 768")
+        if arr.shape[-1] != self._dim:
+            raise RuntimeError(f"SigLIP 2 trả chiều {arr.shape[-1]} != {self._dim}")
         return l2_normalize_rows(arr)
 
     def encode_pil_images(self, images: list[Any], batch_size: int = 16) -> np.ndarray:
         torch = self._torch
         if not images:
-            return np.zeros((0, 768), dtype=np.float32)
+            return np.zeros((0, self._dim), dtype=np.float32)
+        eff_batch = min(batch_size, 8) if self._dim >= 1024 else batch_size
         chunks: list[np.ndarray] = []
-        for start in range(0, len(images), batch_size):
-            batch_imgs = [im.convert("RGB") for im in images[start : start + batch_size]]
+        for start in range(0, len(images), eff_batch):
+            batch_imgs = [im.convert("RGB") for im in images[start : start + eff_batch]]
             inputs = self.processor(images=batch_imgs, return_tensors="pt")
-            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+            inputs = {
+                k: (v.to(self.device, dtype=self._dtype) if torch.is_floating_point(v) else v.to(self.device))
+                for k, v in inputs.items()
+            }
             with torch.no_grad():
                 feats = self.model.get_image_features(**inputs)
             arr = feats.detach().cpu().numpy().astype(np.float32)
-            if arr.shape[-1] != 768:
-                raise RuntimeError(f"SigLIP 2 image features chiều {arr.shape[-1]} != 768")
+            if arr.shape[-1] != self._dim:
+                raise RuntimeError(f"SigLIP 2 image features chiều {arr.shape[-1]} != {self._dim}")
             chunks.append(l2_normalize_rows(arr))
         return np.vstack(chunks)
 
     def encode_images(self, image_paths: list[Path], batch_size: int = 32) -> np.ndarray:
         from PIL import Image
 
+        eff_batch = min(batch_size, 8) if self._dim >= 1024 else batch_size
         chunks: list[np.ndarray] = []
-        for start in range(0, len(image_paths), batch_size):
-            batch_files = image_paths[start : start + batch_size]
+        for start in range(0, len(image_paths), eff_batch):
+            batch_files = image_paths[start : start + eff_batch]
             pil_imgs = [Image.open(p).convert("RGB") for p in batch_files]
             try:
-                chunks.append(self.encode_pil_images(pil_imgs, batch_size=batch_size))
+                chunks.append(self.encode_pil_images(pil_imgs, batch_size=eff_batch))
             finally:
                 for im in pil_imgs:
                     im.close()
         if not chunks:
-            return np.zeros((0, 768), dtype=np.float32)
+            return np.zeros((0, self._dim), dtype=np.float32)
         return np.vstack(chunks)
 
 

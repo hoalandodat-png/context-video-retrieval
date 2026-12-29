@@ -4,11 +4,12 @@ Hệ thống truy xuất khoảnh khắc video song ngữ Việt–Anh chạy c�
 
 Người dùng nhập câu mô tả bằng tiếng Việt (có dấu hoặc không dấu), tiếng Anh hoặc pha trộn Việt–Anh về hành động trực quan, lời thoại diễn đạt lại, chữ/mã số trên màn hình hoặc chuỗi sự kiện có thứ tự (`"A rồi B"`, `"Trước khi B, thì A"`, `"After A, B"`). Hệ thống trả về danh sách đoạn `[start_ms, end_ms)` hoặc từ chối (`no_match`) khi thứ tự sự kiện bị đảo ngược hay mã số yêu cầu không tồn tại.
 
-## Chỉ mục song ngữ `bilingual-vi-en` (30 video: 24 Việt + 6 Anh, 24 truy vấn)
+## Hai tầng chỉ mục song ngữ (`bilingual-so400m-vlm` & `bilingual-vi-en`, 30 video)
 
-Chỉ mục mặc định của giao diện web (`index/bilingual-vi-en`) kết hợp 24 video tiếng Việt (`EXT01–EXT24`) và 6 video tiếng Anh giấy phép mở (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2.971 khung hình 1 fps, 723 cửa sổ trượt, 728 cảnh `PySceneDetect`, 416 đoạn lời nói (`PhoWhisper-small` + `Systran/faster-whisper-small` tự nhận diện ngôn ngữ), 3.130 dòng chữ `VietOCR` và nhúng ngữ nghĩa xuyên ngôn ngữ `intfloat/multilingual-e5-base`.
+Kho mã cung cấp sẵn hai tầng chỉ mục song ngữ 30 video (`EXT01–EXT24` tiếng Việt + `EN01–EN06` tiếng Anh, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)), chuyển đổi trực tiếp trên thanh tiêu đề giao diện web:
 
-Trên bộ nhãn [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 câu kết hợp Anh→Anh, Việt→Anh, Anh→Việt, Việt→Việt, thứ tự tiếng Anh và 4 câu âm với trọng số `D1` khóa từ `Ext-VN-12`), `D1` đạt `20/20` (`100%`) `VR@5`, `20/20` (`100%`) `R@5@0.5`, `19/20` (`95,0%`) `R@1@0.5`, `14/20` (`70,0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` báo nhầm và `0/20` từ chối nhầm ở `p95 = 113,9 ms` ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)). Giao diện web tích hợp thêm chế độ **Chạy ngẫu nhiên** (`POST /api/random-rounds`) tự động xáo trộn nhiều lượt video Việt/Anh mới mỗi lần bấm và phát nối tiếp qua `HTTP 206`.
+1. **`index/bilingual-so400m-vlm` (tầng nâng cấp mặc định, `17,5 MB`):** Mã hóa toàn bộ 2.971 khung hình ở độ phân giải `384×384` bằng `google/siglip2-so400m-patch14-384` (1.152 chiều, FP16) kết hợp **166 mô tả cảnh song ngữ thực tế** sinh ngoại tuyến bằng `Qwen2.5-VL-7B-Instruct` (4-bit NF4 trên RTX 2070, nhúng cùng 416 đoạn lời nói qua `intfloat/multilingual-e5-base`). Trên cấu hình thuần ảnh `A1` (`Ext-VN-24`), `SO400M-384` nâng `R@5@0.5` từ `23/60` lên `27/60` (`+6,7%`), giải quyết ca hình ảnh không lời thoại như `PUB55` (`EXT16`, đạt `R@1 ≥ 0,7`), đồng thời hiển thị tức thì mô tả `Qwen2.5-VL-7B` trong thẻ **Video ↔ Mô tả** mà không cần nạp VLM lúc chạy web (~`2,9 GB` VRAM, `p95 = 159,8 ms`, `20/20` `VR@5`, `18/20` `R@1@0.5`, `14/20` `R@1@0.7`, `2/2` `Order@1`, `0/4` báo nhầm trên `bilingual-24`, `27/30` = `90,0%` trên 36 câu ẩn `Ext-VN-24`). Xem báo cáo đối sánh đầy đủ tại [`docs/Bao-cao-Nang-tang-SO400M-VLM.md`](docs/Bao-cao-Nang-tang-SO400M-VLM.md) và [`benchmarks/bilingual_so400m_vlm/`](benchmarks/bilingual_so400m_vlm/).
+2. **`index/bilingual-vi-en` (tầng chuẩn nhẹ `Base-224`, `12,6 MB`):** Dùng `google/siglip2-base-patch16-224` (768 chiều) + `intfloat/multilingual-e5-base` (~`1,7 GB` VRAM, `p95 = 113,9 ms`), đạt `20/20` (`100%`) `VR@5`, `19/20` (`95,0%`) `R@1@0.5`, `14/20` (`70,0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` báo nhầm và `0/20` từ chối nhầm ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)). Giao diện web tích hợp sẵn **Chạy ngẫu nhiên** (`POST /api/random-rounds`) và **Video ↔ Mô tả** hai chiều qua `HTTP 206`.
 
 ## Đánh giá trên kho công khai `Ext-VN-24` (24 video, 72 truy vấn)
 
@@ -78,7 +79,7 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
 # 2. Kiểm tra cấu hình Google Drive và bộ đệm ngoài dự án
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status
 
-# 3. Mở giao diện web trên http://127.0.0.1:8000 (mặc định mở bilingual-vi-en 30 video)
+# 3. Mở giao diện web trên http://127.0.0.1:8000 (mặc định mở bilingual-so400m-vlm; đổi nhanh sang bilingual-vi-en / ext-vn-24 trên thanh đầu trang)
 .\.venv\Scripts\python.exe -m uvicorn sir.api:app --host 127.0.0.1 --port 8000
 ```
 

@@ -166,8 +166,11 @@ def _is_noisy_asr_for_sem(text: str) -> bool:
     return False
 
 
-def _cand_passes_channel_floor(cand: WindowCandidate, cfg: ExperimentConfig) -> bool:
-    if cfg.enable_image and cand.best_image_cos >= cfg.min_image_cosine:
+def _cand_passes_channel_floor(
+    cand: WindowCandidate, cfg: ExperimentConfig, *, min_image_cosine: float | None = None
+) -> bool:
+    img_floor = cfg.min_image_cosine if min_image_cosine is None else min_image_cosine
+    if cfg.enable_image and cand.best_image_cos >= img_floor:
         return True
     if (cfg.enable_asr or cfg.enable_ocr) and cand.best_lexical_cov >= cfg.min_lexical_coverage:
         return True
@@ -509,10 +512,18 @@ def _score_clause_windows(
             # Dùng unigram cho mẫu số độ phủ để không phạt từ khóa dịch rời nhau
             fts_variants.append((fts_clause_alt, alt_fts, alt_cs, alt_bg, alt_cs, True))
 
-    if fts_variants and (cfg.enable_asr or cfg.enable_ocr):
+    has_indexed_captions = int(store.manifest.get("counts", {}).get("caption", 0) or 0) > 0
+    enable_caption_channel = has_indexed_captions and cfg.enable_image and (cfg.enable_asr or cfg.enable_ocr)
+    # Với câu hỏi thiên lời thoại hoặc chữ trên hình, hạ kênh mô tả cảnh VLM xuống vai trò phụ trợ
+    caption_ctx_scale = 0.25 if (alpha_asr >= 2.0 or alpha_ocr >= 2.0) else 1.0
+
+    if fts_variants and (cfg.enable_asr or cfg.enable_ocr or enable_caption_channel):
         conn = store.connect_ro()
         try:
-            for kind, alpha_ch in (("ASR", alpha_asr), ("OCR", alpha_ocr)):
+            fts_channels: list[tuple[str, float]] = [("ASR", alpha_asr), ("OCR", alpha_ocr)]
+            if enable_caption_channel:
+                fts_channels.append(("CAPTION", min(0.45, alpha_img * 0.22) * caption_ctx_scale))
+            for kind, alpha_ch in fts_channels:
                 if kind == "ASR" and not cfg.enable_asr:
                     continue
                 if kind == "OCR" and not cfg.enable_ocr:
@@ -561,11 +572,14 @@ def _score_clause_windows(
                         ev_s, ev_e = match.start_ms, match.end_ms
                         terms = var_qt if adaptive else var_cs
                         lex_cov = len(terms & match.tokens) / max(1, len(terms))
+                        if kind == "CAPTION" and (lex_cov < 0.30 or len(var_cs & match.tokens) < 2):
+                            continue
 
                         for w in store.windows_by_vid.get(vid, []):
                             core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
                             halo_overlap = (
-                                cfg.halo_ms > 0
+                                kind != "CAPTION"
+                                and cfg.halo_ms > 0
                                 and not core_overlap
                                 and min(w.end_ms + cfg.halo_ms, ev_e)
                                 > max(w.start_ms - cfg.halo_ms, ev_s)
@@ -596,15 +610,19 @@ def _score_clause_windows(
                     # Nhánh thích ứng ưu tiên cụm khớp rõ và nằm trọn trong cửa sổ.
                     weight = alpha_ch
                     if adaptive:
-                        weight *= support * lex_cov * (1 + 2 * lex_cov)
+                        if kind == "CAPTION":
+                            weight *= support * lex_cov
+                        else:
+                            weight *= support * lex_cov * (1 + 2 * lex_cov)
                     contrib = weight / (cfg.rrf_k + rank_idx)
                     cand = _ensure_cand(w)
                     cand.rrf_score += contrib
-                    cand.raw_salience = max(
-                        cand.raw_salience,
-                        float((eff_score / max(1e-6, peak_eff)) * max(0.2, lex_cov)),
-                    )
-                    cand.best_lexical_cov = max(cand.best_lexical_cov, lex_cov)
+                    if kind != "CAPTION":
+                        cand.raw_salience = max(
+                            cand.raw_salience,
+                            float((eff_score / max(1e-6, peak_eff)) * max(0.2, lex_cov)),
+                        )
+                        cand.best_lexical_cov = max(cand.best_lexical_cov, lex_cov)
                     snippet = " · ".join(match.lines)
                     ev_s, ev_e = match.start_ms, match.end_ms
                     ev = EvidenceItem(
@@ -623,7 +641,7 @@ def _score_clause_windows(
                             if is_alt_var
                             else (lex_cov >= 0.5 and len(var_cs & match.tokens) >= 3 and bool(var_bg & match.tokens))
                         )
-                        if adaptive and anchor_ok and anchor_in_win and weight > cand.anchor_strength:
+                        if kind != "CAPTION" and adaptive and anchor_ok and anchor_in_win and weight > cand.anchor_strength:
                             cand.text_anchor = ev
                             cand.multi_card_ocr = bool(kind == "OCR" and match.is_chain)
                             cand.anchor_strength = weight
@@ -661,10 +679,32 @@ def _score_clause_windows(
             enc_q = text_encoder.encode_texts([sem_text])[0]
         tq = l2_normalize_rows(enc_q)
         tsims = np.asarray(store.text_vectors @ tq, dtype=np.float32)
-        # Đo độ nổi bật tương đối thay vì coi cosine ngữ nghĩa là độ phủ từ khoá.
-        sem_med = float(np.median(tsims))
-        sem_span = float(tsims.max()) - sem_med
-        top_idx = np.argsort(-tsims)[: min(80, tsims.shape[0])]
+        # Tách riêng phân phối cosine của ASR và VLM CAPTION ngay cả khi tắt kênh CAPTION (A2/B1)
+        # để CAPTION không bao giờ làm lệch sem_med/sem_span hoặc chiếm top_idx của ASR.
+        n_asr_manifest = int(store.manifest.get("counts", {}).get("asr", 0) or 0)
+        n_cap_manifest = int(store.manifest.get("counts", {}).get("caption", 0) or 0)
+        has_appended_caps = (
+            n_cap_manifest > 0
+            and tsims.shape[0] == n_asr_manifest + n_cap_manifest
+        )
+        if has_appended_caps:
+            asr_sims = tsims[:n_asr_manifest]
+            cap_sims = tsims[n_asr_manifest:]
+            sem_med = float(np.median(asr_sims)) if asr_sims.size > 0 else 0.0
+            sem_span = (float(asr_sims.max()) - sem_med) if asr_sims.size > 0 else 0.0
+            top_asr_idx = np.argsort(-asr_sims)[: min(80, asr_sims.shape[0])] if asr_sims.size > 0 else np.array([], dtype=np.int64)
+            cap_med = float(np.median(cap_sims)) if cap_sims.size > 0 else 0.0
+            cap_span = (float(cap_sims.max()) - cap_med) if cap_sims.size > 0 else 0.0
+            if enable_caption_channel and cap_sims.size > 0:
+                top_cap_idx = n_asr_manifest + np.argsort(-cap_sims)[: min(40, cap_sims.shape[0])]
+                top_idx = np.concatenate([top_asr_idx, top_cap_idx])
+            else:
+                top_idx = top_asr_idx
+        else:
+            sem_med = float(np.median(tsims))
+            sem_span = float(tsims.max()) - sem_med
+            cap_med, cap_span = sem_med, sem_span
+            top_idx = np.argsort(-tsims)[: min(80, tsims.shape[0])]
         id_to_sim = {int(store.text_evidence_ids[i]): float(tsims[i]) for i in top_idx}
 
         conn = store.connect_ro()
@@ -675,34 +715,40 @@ def _score_clause_windows(
             lang_col_sql = ", lang" if "lang" in ev_cols else ", '' AS lang"
             placeholders = ",".join("?" for _ in id_to_sim)
             rows = conn.execute(
-                f"SELECT id, vid, start_ms, end_ms, raw_text, window_coverage{lang_col_sql} FROM evidence WHERE id IN ({placeholders})",
+                f"SELECT id, vid, kind, start_ms, end_ms, raw_text, window_coverage{lang_col_sql} FROM evidence WHERE id IN ({placeholders})",
                 list(id_to_sim.keys()),
             ).fetchall()
-            sem_win_best: dict[int, tuple[float, float, Any, bool, bool]] = {}
+            sem_win_best: dict[int, tuple[float, float, float, Any, bool, bool]] = {}
+            cap_sem_win_best: dict[int, tuple[float, float, float, Any, bool]] = {}
             for row in rows:
                 vid = row["vid"]
                 if restrict_vids and vid not in restrict_vids:
                     continue
+                row_kind = str(row["kind"] or "ASR")
+                if row_kind == "CAPTION" and not enable_caption_channel:
+                    continue
                 sim_val = id_to_sim[int(row["id"])]
                 if sim_val <= 0.05:
                     continue
-                if is_multilingual_sem and _is_noisy_asr_for_sem(str(row["raw_text"])):
+                if row_kind != "CAPTION" and is_multilingual_sem and _is_noisy_asr_for_sem(str(row["raw_text"])):
                     continue
                 ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
                 cov_norm = max(1, int(row["window_coverage"]))
                 rel_sim = sim_val
-                if cfg.adaptive_query_weights and sem_span > 1e-5:
-                    rel_sim = max(0.0, (sim_val - sem_med) / sem_span)
+                ch_med, ch_span = (cap_med, cap_span) if row_kind == "CAPTION" else (sem_med, sem_span)
+                if cfg.adaptive_query_weights and ch_span > 1e-5:
+                    rel_sim = max(0.0, (sim_val - ch_med) / ch_span)
                     if rel_sim <= 0:
                         continue
                 row_lang = str(row["lang"] or "").lower()[:2]
                 is_cross_lingual = (
-                    is_multilingual_sem
+                    row_kind != "CAPTION"
+                    and is_multilingual_sem
                     and query_lang in ("vi", "en")
                     and row_lang in ("vi", "en")
                     and row_lang != query_lang
                 )
-                adj_sim = rel_sim if is_cross_lingual else (rel_sim / (1.0 + 0.15 * (cov_norm - 1)))
+                adj_sim = rel_sim if (is_cross_lingual or row_kind == "CAPTION") else (rel_sim / (1.0 + 0.15 * (cov_norm - 1)))
                 for w in store.windows_by_vid.get(vid, []):
                     core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
                     halo_overlap = (
@@ -713,9 +759,16 @@ def _score_clause_windows(
                     if not core_overlap and not halo_overlap:
                         continue
                     eff = adj_sim * (1.0 if core_overlap else cfg.halo_weight)
-                    prev = sem_win_best.get(w.win_id)
-                    if prev is None or eff > prev[0]:
-                        sem_win_best[w.win_id] = (eff, rel_sim, sim_val, row, not core_overlap, is_cross_lingual)
+                    if row_kind == "CAPTION":
+                        if not core_overlap:
+                            continue
+                        prev_c = cap_sem_win_best.get(w.win_id)
+                        if prev_c is None or eff > prev_c[0]:
+                            cap_sem_win_best[w.win_id] = (eff, rel_sim, sim_val, row, False)
+                    else:
+                        prev = sem_win_best.get(w.win_id)
+                        if prev is None or eff > prev[0]:
+                            sem_win_best[w.win_id] = (eff, rel_sim, sim_val, row, not core_overlap, is_cross_lingual)
 
             ranked_sem = sorted(sem_win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
             for rank_idx, (win_id, (eff, rel_sim, raw_cos, row, in_halo, is_cross_lingual)) in enumerate(
@@ -772,6 +825,44 @@ def _score_clause_windows(
                     )
                 )
                 cand.evidences.append(sem_ev)
+
+            if cap_sem_win_best and cap_span >= 0.03:
+                ranked_cap = sorted(cap_sem_win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
+                for rank_idx, (win_id, (eff, rel_sim, raw_cos, row, in_halo)) in enumerate(
+                    ranked_cap[: cfg.top_windows_per_channel], start=1
+                ):
+                    if rel_sim < 0.65:
+                        continue
+                    w = win_lookup[win_id]
+                    cap_w = (
+                        min(0.35, alpha_img * 0.18)
+                        * caption_ctx_scale
+                        * (rel_sim * rel_sim if cfg.adaptive_query_weights else 1.0)
+                    )
+                    contrib = cap_w / (cfg.rrf_k + rank_idx)
+                    cand = _ensure_cand(w)
+                    cand.rrf_score += contrib
+                    ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
+                    cand.votes.append(
+                        ChannelVote(
+                            channel="CAPTION_SEM",
+                            rank=rank_idx,
+                            raw_score=round(eff, 4),
+                            alpha=round(cap_w, 3),
+                            rrf_score=round(contrib, 5),
+                            in_halo=in_halo,
+                        )
+                    )
+                    cand.evidences.append(
+                        EvidenceItem(
+                            kind="CAPTION",
+                            at_ms=ev_s,
+                            end_ms=ev_e,
+                            raw_score=round(eff, 4),
+                            snippet=str(row["raw_text"]),
+                            in_halo=in_halo,
+                        )
+                    )
         finally:
             conn.close()
     if timings_acc is not None:
@@ -842,10 +933,12 @@ def _join_visual_shots(
         return
 
     def image_led(c: WindowCandidate) -> bool:
+        prim_votes = [v for v in c.votes if v.channel not in ("CAPTION", "CAPTION_SEM")]
         return (
             c.anchor_frame_id is not None and c.text_anchor is None
             and c.best_image_cos >= cfg.min_image_cosine
-            and max(c.votes, key=lambda v: v.rrf_score).channel == "image"
+            and bool(prim_votes)
+            and max(prim_votes, key=lambda v: v.rrf_score).channel == "image"
         )
 
     if not image_led(max(candidates.values(), key=lambda c: c.rrf_score)):
@@ -1230,7 +1323,14 @@ def _solve_dante_dp_multi_event(
                     best_image_cos=min(c.best_image_cos for c in chain_cands),
                     best_lexical_cov=min(c.best_lexical_cov for c in chain_cands),
                     passes_channel_floor=all(
-                        _cand_passes_channel_floor(c, cfg) for c in chain_cands
+                        _cand_passes_channel_floor(
+                            c,
+                            cfg,
+                            min_image_cosine=(
+                                max(0.085, cfg.min_image_cosine - 0.025) if store.dim >= 1024 else cfg.min_image_cosine
+                            ),
+                        )
+                        for c in chain_cands
                     ),
                     evidences=combined_evs,
                     votes=combined_votes,
@@ -1348,10 +1448,13 @@ def search_index(
             if en_bridge:
                 codes = " ".join(extract_number_or_code_tokens(cl))
                 fts_clause_alt = f"{en_bridge} {codes}".strip()
+        # Với truy vấn chuỗi đa mệnh đề (k >= 2), tắt vùng đệm halo ±4s để bằng chứng ở vế sau
+        # không rò ngược sang cửa sổ của vế trước và phá vỡ thứ tự thời gian.
+        clause_cfg = cfg.model_copy(update={"halo_ms": 0}) if (is_multi_event and cfg.enable_rejection) else cfg
         cmap, fmap, w_used = _score_clause_windows(
             store,
             fts_clause,
-            cfg,
+            clause_cfg,
             image_encoder=image_encoder,
             text_encoder=text_encoder,
             override_qvec=override_qvec if len(clauses) == 1 else None,
@@ -1419,13 +1522,14 @@ def search_index(
                 s_ms, e_ms = cand.scene.start_ms, cand.scene.end_ms
             elif cfg.enable_boundary_refine:
                 anchor = cand.text_anchor
-                boundary_evidence = cand.evidences
+                boundary_evidence = [ev for ev in cand.evidences if ev.kind != "CAPTION"]
                 if anchor:
                     boundary_evidence = [anchor]
                 elif cfg.adaptive_query_weights and cand.anchor_frame_id is not None:
                     # Không để vài từ trùng tình cờ kéo dài đoạn qua vết cắt cảnh.
                     image_vote = sum(v.rrf_score for v in cand.votes if v.channel == "image")
-                    if image_vote > cand.rrf_score / 2:
+                    prim_rrf = sum(v.rrf_score for v in cand.votes if v.channel not in ("CAPTION", "CAPTION_SEM"))
+                    if image_vote > prim_rrf / 2:
                         boundary_evidence = []
                 if anchor and anchor.end_ms is not None and (
                     anchor.kind == "ASR" or (anchor.kind == "OCR" and cand.multi_card_ocr)
@@ -1464,6 +1568,7 @@ def search_index(
                             severed_channels.add(vt.channel)
 
             v_by_ch = {"image": 0.0, "ASR": 0.0, "OCR": 0.0, "ASR_SEM": 0.0, "PLATEAU": 0.0, "SCENE_OCR": 0.0}
+            v_caption = 0.0
             core_active: set[str] = set()
             for vt in cand.votes:
                 val = vt.rrf_score
@@ -1473,6 +1578,8 @@ def search_index(
                     core_active.add(vt.channel)
                 if vt.channel in v_by_ch:
                     v_by_ch[vt.channel] += val
+                elif vt.channel in ("CAPTION", "CAPTION_SEM"):
+                    v_caption += val
             feat_vec = build_candidate_feature_vector(
                 vote_image=v_by_ch["image"],
                 vote_asr=v_by_ch["ASR"],
@@ -1486,7 +1593,7 @@ def search_index(
                 active_core_channels=len(core_active),
             )
             if reranker is not None:
-                cand_score = reranker.score(feat_vec)
+                cand_score = reranker.score(feat_vec) + 0.55 * v_caption
 
             raw_hits.append(
                 _RawHitCandidate(
@@ -1498,7 +1605,13 @@ def search_index(
                     anchor_frame_id=cand.anchor_frame_id,
                     best_image_cos=cand.best_image_cos,
                     best_lexical_cov=cand.best_lexical_cov,
-                    passes_channel_floor=_cand_passes_channel_floor(cand, cfg),
+                    passes_channel_floor=_cand_passes_channel_floor(
+                        cand,
+                        cfg,
+                        min_image_cosine=(
+                            max(0.085, cfg.min_image_cosine - 0.025) if store.dim >= 1024 else cfg.min_image_cosine
+                        ),
+                    ),
                     evidences=cand.evidences,
                     votes=cand.votes,
                     features=feat_vec,

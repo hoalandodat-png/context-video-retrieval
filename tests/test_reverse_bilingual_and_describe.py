@@ -34,6 +34,7 @@ from sir.storage import (
     ShotRecord,
     VideoRecord,
     build_index_atomic,
+    indexable_semantic_records,
 )
 from sir.vietnamese import (
     extract_number_or_code_tokens,
@@ -646,3 +647,117 @@ def test_symmetric_vi_to_en_bridge_and_clean_bilingual_video_summary(tmp_path: P
     finally:
         if app.state.runtime.store is not None:
             app.state.runtime.store.close()
+
+
+def test_high_dim_1152_and_vlm_caption_channel_portable_describe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
+    monkeypatch.setattr("sir.api._safe_bg_thumbs", lambda _: None)
+
+    enc = DeterministicBagEncoder(dim=1152, encoder_id="mock/so400m-1152")
+    frames = [FrameRecord("V01", s * 1000, f"V01_{s:04d}.jpg") for s in range(16)] + [
+        FrameRecord("V02", s * 1000, f"V02_{s:04d}.jpg") for s in range(16)
+    ]
+    vecs = enc.encode_texts(
+        ["office meeting room văn phòng họp"] * 16
+        + ["dashcam cyclist blue shirt người mặc áo xanh đi xe đạp"] * 16
+    )
+    evidences = [
+        RawEvidenceRecord("V01", "ASR", 2_000, 10_000, "Cuộc họp trình bày kế hoạch ngân sách quý hai", lang="vi"),
+        RawEvidenceRecord(
+            "V01",
+            "CAPTION",
+            0,
+            16_000,
+            "Nhân viên ngồi họp trong văn phòng có mã 999 || Office workers in a meeting room with code 999",
+            conf=0.9,
+            lang="mixed",
+        ),
+        RawEvidenceRecord(
+            "V02",
+            "CAPTION",
+            0,
+            16_000,
+            "Nhìn từ xe hơi thấy người mặc áo xanh đi xe đạp trên đường || Dashcam view of a cyclist in a blue shirt on the road",
+            conf=0.9,
+            lang="mixed",
+        ),
+    ]
+    sem_recs = indexable_semantic_records(evidences)
+    assert len(sem_recs) == 3  # 1 ASR + 2 CAPTION
+    sem_vecs = enc.encode_texts([r.raw_text for r in sem_recs])
+
+    idx_dir = build_index_atomic(
+        tmp_path / "index" / "so400m-vlm-unit",
+        version="so400m-vlm-unit",
+        split="dev",
+        encoder_id=enc.encoder_id,
+        videos=[
+            VideoRecord("V01", "playback/V01.mp4", 16_000, "SG1", "dev", "CC BY", "s1"),
+            VideoRecord("V02", "playback/V02.mp4", 16_000, "SG2", "dev", "CC BY", "s2"),
+        ],
+        frames=frames,
+        frame_vectors=vecs,
+        evidences=evidences,
+        shots=[ShotRecord("V01", 0, 16_000), ShotRecord("V02", 0, 16_000)],
+        text_encoder_id=enc.model_id,
+        asr_text_vectors=sem_vecs,
+    )
+    store = IndexStore.open(idx_dir, verify_hashes=True)
+    try:
+        assert store.dim == 1152
+        assert store.manifest["counts"]["caption"] == 2
+        assert store.text_vectors is not None and store.text_vectors.shape[0] == 3
+
+        cfg_d1 = ExperimentConfig.from_yaml(ROOT / "configs" / "D1.yaml").model_copy(
+            update={"use_learned_reranker": False, "min_rrf_score": 0.002, "min_peak_to_median_margin": 0.0}
+        )
+        # Video câm V02 (không ASR/OCR) vẫn tìm trúng nhờ ảnh 1152d + CAPTION VLM
+        r_silent = search_index(
+            store, "người mặc áo xanh đi xe đạp trên đường", cfg_d1, image_encoder=enc, text_encoder=enc
+        )
+        assert r_silent.status == "ok" and r_silent.hits[0].vid == "V02"
+        assert any(v.channel in ("CAPTION", "CAPTION_SEM") for v in r_silent.hits[0].channel_votes)
+
+        # Cổng chống ảo giác số D1 vẫn từ chối số 999 chỉ xuất hiện trong CAPTION VLM
+        r_num = search_index(store, "Văn phòng có mã 999", cfg_d1, image_encoder=enc, text_encoder=enc)
+        assert r_num.status == "no_match" and r_num.diagnostic_reason == "missing_number_token"
+
+        # describe_video đọc thẳng CAPTION song ngữ từ index.db khi máy mới chưa có cache cục bộ
+        desc = describe_mod.describe_video(store, "V02", DescribeVideoRequest(mode="auto"), image_encoder=enc)
+        assert desc.mode_used == "vlm"
+        assert "Qwen2.5-VL" in desc.model_used
+        assert "áo xanh" in desc.scenes[0].caption_vi
+        assert "blue shirt" in desc.scenes[0].caption_en
+
+        # Tìm ngược bằng chính summary_vi (chứa 'Qwen2.5-VL') không bị vướng cổng số 2/5
+        r_back = describe_mod.search_by_description(
+            store,
+            describe_mod.DescriptionSearchRequest(description=desc.summary_vi, k=3),
+            cfg_d1,
+            image_encoder=enc,
+            text_encoder=enc,
+        )
+        assert r_back.status == "ok" and r_back.hits[0].vid == "V02"
+    finally:
+        store.close()
+
+
+def test_bilingual_so400m_vlm_index_integrity_if_present() -> None:
+    idx_dir = ROOT / "index" / "bilingual-so400m-vlm"
+    if not (idx_dir / "manifest.json").is_file():
+        pytest.skip("Chưa dựng chỉ mục index/bilingual-so400m-vlm")
+    store = IndexStore.open(idx_dir, verify_hashes=True)
+    try:
+        assert store.dim == 1152
+        assert store.manifest["encoder_id"] == "google/siglip2-so400m-patch14-384"
+        assert store.manifest["counts"]["videos"] == 30
+        assert store.manifest["counts"]["frames"] == 2971
+        assert store.manifest["counts"]["caption"] >= 100
+        assert store.text_vectors is not None
+        assert store.text_vectors.shape[0] == (
+            store.manifest["counts"]["asr"] + store.manifest["counts"]["caption"]
+        )
+    finally:
+        store.close()

@@ -4,11 +4,12 @@ Local bilingual (Vietnamese–English) video moment retrieval across visual fram
 
 Given a Vietnamese (with or without diacritics), English, or mixed VI–EN query describing visual actions, paraphrased speech, on-screen codes, or ordered event sequences (`"A rồi B"`, `"Trước khi B, thì A"`, `"After A, B"`), the system locates `[start_ms, end_ms)` segments across a video collection. It returns `no_match` when an event sequence is reversed or a required code/number is absent.
 
-## Bilingual Index `bilingual-vi-en` (30 videos: 24 VI + 6 EN, 24 queries)
+## Bilingual High-Tier & Standard Indexes (`bilingual-so400m-vlm` & `bilingual-vi-en`, 30 videos)
 
-The default web index (`index/bilingual-vi-en`) combines all 24 Vietnamese Wikimedia Commons videos (`EXT01–EXT24`) with 6 open-licensed English videos (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2,971 frames at 1 fps, 723 sliding windows, 728 `PySceneDetect` shots, 416 speech segments (`PhoWhisper-small` for VI + `Systran/faster-whisper-small` with `--asr-lang auto` for EN), 3,130 `VietOCR` lines, and cross-lingual `intfloat/multilingual-e5-base` embeddings.
+The repository ships two ready-to-use 30-video bilingual indexes (`EXT01–EXT24` Vietnamese + `EN01–EN06` English, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)), both selectable directly from the web header:
 
-On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 queries mixing EN→EN, VI→EN, EN→VI, VI→VI, English ordering, and 4 negatives, using frozen `D1` weights from `Ext-VN-12`), `D1` achieves `20/20` (`100%`) `VR@5`, `20/20` (`100%`) `R@5@0.5`, `19/20` (`95.0%`) `R@1@0.5`, `14/20` (`70.0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms, and `0/20` false rejections at `113.9 ms` `p95` ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)).
+1. **`index/bilingual-so400m-vlm` (default high-tier VLM index, `17.5 MB`):** Encodes all 2,971 frames at `384×384` with `google/siglip2-so400m-patch14-384` (1,152-d, FP16) plus **166 bilingual scene captions** generated offline by `Qwen2.5-VL-7B-Instruct` (`4-bit NF4` on RTX 2070, embedded alongside 416 speech segments via `intfloat/multilingual-e5-base`). On pure visual retrieval (`A1`, `Ext-VN-24`), `SO400M-384` improves `R@5@0.5` from `23/60` to `27/60` (`+6.7 pp`) and solves silent visual scenes missed by `Base-224` (e.g., `PUB55` dashcam `EXT16` reaches `R@1 >= 0.7`), while serving pre-indexed `Qwen2.5-VL-7B` descriptions directly in `Video ↔ Description` without loading a VLM at inference time (~`2.9 GB` VRAM, `159.8 ms` `p95`, `20/20` `VR@5`, `18/20` `R@1@0.5`, `14/20` `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms on [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl), `27/30` = `90.0%` on unseen `Ext-VN-24`). Full comparison: [`docs/Bao-cao-Nang-tang-SO400M-VLM.md`](docs/Bao-cao-Nang-tang-SO400M-VLM.md), [`benchmarks/bilingual_so400m_vlm/`](benchmarks/bilingual_so400m_vlm/).
+2. **`index/bilingual-vi-en` (lightweight Base-224 tier, `12.6 MB`):** Uses `google/siglip2-base-patch16-224` (768-d) + `intfloat/multilingual-e5-base` (~`1.7 GB` VRAM, `113.9 ms` `p95`). On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) with frozen `Ext-VN-12` weights, `D1` reaches `20/20` (`100%`) `VR@5`, `19/20` (`95.0%`) `R@1@0.5`, `14/20` (`70.0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms, and `0/20` false rejections ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)).
 
 ## Public Evaluation on `Ext-VN-24` (24 videos, 72 queries)
 
@@ -91,9 +92,9 @@ uv venv --python 3.12 .venv
 .\.venv\Scripts\pytest.exe -v
 ```
 
-### Run the web app on `bilingual-vi-en` / `Ext-VN-24`
+### Run the web app on `bilingual-so400m-vlm` / `bilingual-vi-en` / `Ext-VN-24`
 
-The app selects `index/bilingual-vi-en` (30 videos: 24 VI + 6 EN) by default when no local `dev`/`test` index overrides it; `ext-vn-24`, `ext-vn-12`, and `public-vn-v1` remain selectable in the header bar. See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
+The app selects `index/bilingual-so400m-vlm` (`SigLIP2-SO400M-384` + 166 `Qwen2.5-VL-7B` captions, ~2.9 GB VRAM) by default when present; `bilingual-vi-en` (`Base-224`, ~1.7 GB VRAM), `ext-vn-24`, `ext-vn-12`, and `public-vn-v1` remain selectable in the header bar (and switching models automatically frees GPU VRAM). See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
 
 ```powershell
 # Inspect Drive manifest registrations and local cache counts

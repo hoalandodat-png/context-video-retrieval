@@ -4,7 +4,7 @@ Context Video Retrieval (sir): Thông báo bản quyền phần mềm mã nguồ
 Gói ứng dụng chính `sir/` được phân phối theo giấy phép Apache License 2.0 và chỉ tích hợp
 các thư viện / trọng số mô hình có giấy phép mở tương thích thương mại & học thuật:
 
-1. Google SigLIP 2 (`google/siglip2-base-patch16-224`) & Hugging Face Transformers
+1. Google SigLIP 2 (`google/siglip2-base-patch16-224` & `google/siglip2-so400m-patch14-384`) & Hugging Face Transformers
    - Giấy phép: Apache License 2.0 (Copyright Google LLC / Hugging Face Inc.)
 2. VinAI PhoWhisper (`vinai/PhoWhisper-small`)
    - Giấy phép: BSD 3-Clause License (Copyright VinAI Research)
