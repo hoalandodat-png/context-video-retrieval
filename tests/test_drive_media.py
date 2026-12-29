@@ -16,8 +16,8 @@ from sir.storage import FrameRecord, VideoRecord, build_index_atomic
 
 def test_extract_drive_id_variants() -> None:
     assert (
-        drive_media.extract_drive_id("https://drive.google.com/drive/folders/1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1?usp=sharing")
-        == "1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1"
+        drive_media.extract_drive_id("https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc?usp=sharing")
+        == "1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc"
     )
     assert (
         drive_media.extract_drive_id("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view")
@@ -27,7 +27,7 @@ def test_extract_drive_id_variants() -> None:
         drive_media.extract_drive_id("https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWxYz012345")
         == "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
     )
-    assert drive_media.extract_drive_id("1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1") == "1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1"
+    assert drive_media.extract_drive_id("1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc") == "1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc"
 
 
 def test_external_drive_cache_streams_206_when_project_has_zero_local_videos(
@@ -69,8 +69,8 @@ def test_external_drive_cache_streams_206_when_project_has_zero_local_videos(
             {
                 "provider": "google_drive",
                 "folder_name": "SIR-DATN-Videos",
-                "folder_id": "1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1",
-                "folder_url": "https://drive.google.com/drive/folders/1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1",
+                "folder_id": "1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc",
+                "folder_url": "https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc",
                 "thumbs_archive": {
                     "filename": "ext_vn12_thumbs.zip",
                     "file_id": "FILE_ID_THUMBS_ZIP",
@@ -102,7 +102,7 @@ def test_external_drive_cache_streams_206_when_project_has_zero_local_videos(
         evidences=[],
     )
 
-    # Thư mục project_root/data hoàn toàn KHÔNG chứa bất kỳ tệp MP4 hay JPG nào!
+    # Thư mục project_root/data không chứa bất kỳ tệp MP4 hay JPG nào
     app = create_app(
         index_dir=idx_dir,
         data_root=project_root / "data" / "public_vn",
@@ -121,6 +121,6 @@ def test_external_drive_cache_streams_206_when_project_has_zero_local_videos(
     assert len(r_206.content) == 64
     assert r_206.content == fake_mp4[:64]
 
-    # Xác nhận tệp được lưu ở external_cache chứ KHÔNG nằm trong project_root!
+    # Xác nhận tệp được lưu ở external_cache chứ không nằm trong project_root
     assert (external_cache / "playback" / "EXT01.mp4").is_file()
     assert not list(project_root.rglob("*.mp4"))

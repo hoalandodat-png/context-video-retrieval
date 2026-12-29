@@ -10,11 +10,9 @@ cd "F:\ĐỒ ÁN TỐT NGHIỆP"
 
 Kho mã có sẵn chỉ mục `index/ext-vn-24`, `index/ext-vn-12` và `index/public-vn-v1`. Tìm kiếm và chấm điểm chỉ cần chỉ mục và trọng số mô hình. Để phát video và hiện ảnh thu nhỏ, ứng dụng tìm trong bộ đệm ngoài dự án. Xem [nguồn của 24 video](Nguon-video-Ext-VN-24.md).
 
-- Thư mục Google Drive: `SIR-DATN-Videos` (`https://drive.google.com/drive/folders/1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1`)
-- Tệp ánh xạ ID và mã băm `SHA-256`: [configs/drive_media.json](../configs/drive_media.json)
-- Thư mục đệm cục bộ (nằm ngoài dự án): `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache` (có thể đổi qua biến môi trường `SIR_MEDIA_CACHE_DIR`)
+[SIR-DATN-Videos](https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc) chứa `EXT01.mp4` đến `EXT24.mp4` và `ext_vn24_thumbs.zip` với 2.541 ảnh. [Cấu hình Drive](../configs/drive_media.json) lưu mã tệp, kích thước và SHA-256. Bộ đệm mặc định nằm ở `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`. Có thể đổi vị trí bằng biến môi trường `SIR_MEDIA_CACHE_DIR`.
 
-Kiểm tra bộ đệm hoặc tải về các tệp đã đăng ký trong cấu hình Drive. Việc tải tự động qua HTTPS phụ thuộc vào quyền đọc tệp. Danh sách tệp trong cấu hình không xác nhận trạng thái quyền của tài khoản.
+Lệnh `--status` đọc cấu hình và đếm tệp trên máy. Lệnh `--prefetch` cần quyền đọc để tải tệp còn thiếu và không dùng phiên đăng nhập Chrome. Nếu chỉ có quyền qua trình duyệt, mở thư mục bằng tài khoản được cấp quyền, đặt 24 tệp MP4 vào `playback\` và tệp ZIP vào `archives\` trong bộ đệm. Khi chạy `--prefetch`, ứng dụng kiểm tra SHA-256 của ZIP, giải nén vào `thumbs\` rồi xóa bản ZIP trong `archives\`.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status

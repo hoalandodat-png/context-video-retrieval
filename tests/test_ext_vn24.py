@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import closing
 import csv
 from pathlib import Path
+import re
 import subprocess
 
 from fastapi.testclient import TestClient
@@ -14,12 +15,33 @@ from scripts.train_reranker import collect_candidate_pool_for_query
 from sir import ingest
 from sir.api import _resolve_default_index_and_data, create_app
 from sir.contracts import ExperimentConfig
+from sir.drive_media import DriveMediaManifest, extract_drive_id
 from sir.encoders import DeterministicBagEncoder
 from sir.evaluate import load_labels_jsonl
 from sir.storage import FrameRecord, IndexStore, RawEvidenceRecord, VideoRecord, build_index_atomic
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_drive_manifest_covers_ext_vn24():
+    manifest = DriveMediaManifest.load(ROOT / "configs/drive_media.json")
+    assert extract_drive_id(manifest.folder_url) == manifest.folder_id
+    archive = manifest.thumbs_archive
+    assert archive is not None and archive.filename == "ext_vn24_thumbs.zip"
+    with (ROOT / "data/ext_vn24.csv").open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    specs = [archive]
+    for row in rows:
+        video = manifest.videos[row["vid"]]
+        assert video.filename == Path(row["rel_path"]).name
+        assert video.sha256 == row["sha256"]
+        specs.append(video)
+    assert len({spec.file_id for spec in specs}) == len(specs)
+    for spec in specs:
+        assert extract_drive_id(spec.web_url) == spec.file_id != manifest.folder_id
+        assert spec.size_bytes > 0
+        assert re.fullmatch(r"[0-9a-f]{64}", spec.sha256)
 
 
 def test_ext_vn24_corpus_and_query_split():
