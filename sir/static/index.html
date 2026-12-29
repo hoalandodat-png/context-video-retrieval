@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Scene Intelligence Retrieval</title>
+<title>Context Video Retrieval</title>
 <style>
   :root {
     --bg: #f3f7f8;
@@ -19,9 +19,10 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
     background: var(--bg); color: var(--ink);
   }
-  input, select, button { accent-color: var(--teal); }
+  input, select, button, textarea { font-family: inherit; accent-color: var(--teal); }
   :is(input, select, button, summary):focus-visible {
     outline: 2px solid var(--teal); outline-offset: 2px;
   }
@@ -29,11 +30,23 @@
     background: var(--teal-dark); color: #fff; padding: 12px 22px;
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
   }
-  header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; }
+  header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: 0.01em; }
   .toolbar-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .toolbar-top label { font-size: 0.8rem; color: #b8e5df; font-weight: 600; }
   .toolbar-top select {
-    padding: 5px 9px; border-radius: 5px; border: 1px solid #30606d;
-    background: #133e4a; color: #fff; font-weight: 600; font-size: 0.82rem;
+    height: 30px; padding: 0 9px; border-radius: 5px; border: 1px solid #30606d;
+    background: #133e4a; color: #fff; font-weight: 600; font-size: 0.81rem;
+  }
+  .lang-switch {
+    display: inline-flex; border: 1px solid #30606d; border-radius: 999px;
+    overflow: hidden; background: #133e4a;
+  }
+  .lang-switch button {
+    background: transparent; color: #b8e5df; border: none; border-radius: 0;
+    padding: 4px 9px; font-size: 0.76rem; font-weight: 700; line-height: 1.2;
+  }
+  .lang-switch button[aria-pressed="true"] {
+    background: var(--teal); color: #fff;
   }
   .badge {
     font-size: 0.79rem; background: rgba(255,255,255,0.14);
@@ -68,11 +81,13 @@
   }
   .drawer.open { display: block; }
   .param-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; margin-top: 8px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px;
+    margin-top: 8px; align-items: end;
   }
   .param-grid label { display: block; font-weight: 600; font-size: 0.77rem; color: #20454e; }
   .param-grid input[type="number"] {
-    width: 100%; padding: 4px 7px; border: 1px solid #b8cdd1; border-radius: 4px; margin-top: 2px;
+    width: 100%; height: 34px; padding: 0 8px; border: 1px solid #b8cdd1;
+    border-radius: 5px; margin-top: 3px; font-size: 0.82rem;
   }
   .toggle-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 9px; padding-top: 8px; border-top: 1px dashed #cde0e2; }
   .toggle-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-weight: 600; }
@@ -153,11 +168,14 @@
     display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
   }
   fieldset.mode-group legend { font-size: 0.76rem; font-weight: 700; color: var(--teal-dark); padding: 0 4px; }
-  .field-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
-  .field-row label { font-weight: 600; font-size: 0.78rem; color: #20454e; }
+  .field-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; min-width: 0; }
+  .field-row label { font-weight: 600; font-size: 0.78rem; color: #20454e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .field-row input[type="text"], .field-row input[type="number"], .field-row select {
-    padding: 5px 8px; border: 1px solid #b8cdd1; border-radius: 5px; font-size: 0.82rem;
+    width: 100%; height: 34px; padding: 0 8px; border: 1px solid #b8cdd1;
+    border-radius: 5px; font-size: 0.82rem; line-height: 1.25; background: #fff; color: var(--ink);
   }
+  .param-grid .field-row { margin-bottom: 0; }
+  .param-grid .field-row input[type="number"] { margin-top: 0; }
   .rev-preview { display: none; max-height: 92px; border-radius: 5px; border: 1px solid var(--line); margin-top: 4px; }
   details.chap-item {
     border: 1px solid #d4e2e4; border-radius: 6px; background: #fff; margin-bottom: 6px; padding: 6px 9px;
@@ -192,33 +210,39 @@
 </head>
 <body>
 <header>
-  <h1>Scene Intelligence Retrieval</h1>
+  <h1>Context Video Retrieval</h1>
   <div class="toolbar-top">
-    <label style="font-size:0.79rem;color:#b8e5df">Chỉ mục:</label>
-    <select id="indexSelector" title="Đổi chỉ mục"></select>
-    <label style="font-size:0.79rem;color:#b8e5df">Cấu hình:</label>
-    <select id="configSelector" title="Chọn cấu hình A1..D1"></select>
-    <span class="badge" id="healthBadge">Đang kết nối...</span>
-    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#1b4d5c;color:#ffe0a3" title="Mở thư mục Google Drive chứa video">Google Drive</a>
+    <label for="indexSelector" data-i18n="lbl_index">Chỉ mục:</label>
+    <select id="indexSelector" name="indexSelector"></select>
+    <label for="configSelector" data-i18n="lbl_config">Cấu hình:</label>
+    <select id="configSelector" name="configSelector"></select>
+    <span class="badge" id="healthBadge" data-i18n="connecting">Đang kết nối...</span>
+    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#1b4d5c;color:#ffe0a3">Google Drive</a>
+    <div class="lang-switch" role="group" aria-label="Ngôn ngữ giao diện">
+      <button type="button" id="langViBtn" aria-pressed="true">VI</button>
+      <button type="button" id="langEnBtn" aria-pressed="false">EN</button>
+    </div>
   </div>
 </header>
 
 <main>
   <section class="panel">
-    <form class="search-bar" id="searchForm">
-      <input id="queryInput" type="text" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…" required />
-      <button type="submit">Tìm đoạn</button>
-    </form>
+    <search>
+      <form class="search-bar" id="searchForm">
+        <input id="queryInput" name="query" type="search" enterkeyhint="search" autocorrect="off" spellcheck="false" data-i18n-placeholder="search_ph" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…" required />
+        <button type="submit" data-i18n="btn_search">Tìm đoạn</button>
+      </form>
+    </search>
 
     <div class="lab-tabs">
-      <button type="button" class="secondary small" onclick="toggleDrawer('sandboxDrawer')">Tham số</button>
-      <button type="button" class="secondary small" onclick="toggleDrawer('abDrawer')">So sánh 2 cấu hình</button>
-      <button type="button" class="secondary small" onclick="toggleDrawer('benchDrawer')">Chấm A1–D1</button>
-      <button type="button" class="secondary small" onclick="openCorpusDrawer()">Xem dữ liệu kho</button>
-      <button type="button" class="secondary small" onclick="openReverseDrawer()">Tìm ảnh / clip</button>
-      <button type="button" class="secondary small" onclick="openDescribeDrawer()">Mô tả &amp; Chương</button>
-      <button type="button" class="secondary small" onclick="toggleDrawer('randomDrawer')">Chạy ngẫu nhiên</button>
-      <button type="button" class="secondary small" onclick="toggleDrawer('refineDrawer')">Lọc lượt 2</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('sandboxDrawer')" data-i18n="tab_params">Tham số</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('abDrawer')" data-i18n="tab_ab">So sánh 2 cấu hình</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('benchDrawer')" data-i18n="tab_bench">Chấm A1–D1</button>
+      <button type="button" class="secondary small" onclick="openCorpusDrawer()" data-i18n="tab_corpus">Xem dữ liệu kho</button>
+      <button type="button" class="secondary small" onclick="openReverseDrawer()" data-i18n="tab_reverse">Tìm ảnh / clip</button>
+      <button type="button" class="secondary small" onclick="openDescribeDrawer()" data-i18n="tab_describe">Mô tả &amp; Chương</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('randomDrawer')" data-i18n="tab_random">Chạy ngẫu nhiên</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('refineDrawer')" data-i18n="tab_refine">Lọc lượt 2</button>
     </div>
 
     <div class="drawer" id="sandboxDrawer">
@@ -387,69 +411,69 @@
 
     <div class="drawer" id="randomDrawer">
       <form id="randomForm" aria-labelledby="randHeading">
-        <strong id="randHeading" style="display:block;margin-bottom:6px">Chạy ngẫu nhiên nhiều lượt video (song ngữ Việt + Anh)</strong>
-        <div class="param-grid" style="grid-template-columns:repeat(4,1fr);margin-top:0;margin-bottom:8px">
+        <strong id="randHeading" data-i18n="rand_heading" style="display:block;margin-bottom:8px">Chạy ngẫu nhiên nhiều lượt video (song ngữ Việt – Anh)</strong>
+        <div class="param-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0;margin-bottom:9px">
           <div class="field-row">
-            <label for="randRounds">Số lượt</label>
-            <input type="number" id="randRounds" min="1" max="20" value="6" />
+            <label for="randRounds" data-i18n="rand_rounds">Số lượt</label>
+            <input type="number" id="randRounds" name="randRounds" min="1" max="20" value="6" />
           </div>
           <div class="field-row">
-            <label for="randLang">Ngôn ngữ kho</label>
-            <select id="randLang">
-              <option value="all">Việt + Anh (pha trộn)</option>
-              <option value="vi">Chỉ video tiếng Việt</option>
-              <option value="en">Chỉ video tiếng Anh</option>
+            <label for="randLang" data-i18n="rand_lang">Ngôn ngữ</label>
+            <select id="randLang" name="randLang">
+              <option value="all" data-i18n="rand_lang_all">Việt + Anh</option>
+              <option value="vi" data-i18n="rand_lang_vi">Tiếng Việt</option>
+              <option value="en" data-i18n="rand_lang_en">Tiếng Anh</option>
             </select>
           </div>
           <div class="field-row">
-            <label for="randMode">Chế độ</label>
-            <select id="randMode">
-              <option value="search">Tìm &amp; phát ngẫu nhiên</option>
-              <option value="clips">Phát cảnh ngẫu nhiên</option>
+            <label for="randMode" data-i18n="rand_mode">Chế độ</label>
+            <select id="randMode" name="randMode">
+              <option value="search" data-i18n="rand_mode_search">Tìm &amp; phát</option>
+              <option value="clips" data-i18n="rand_mode_clips">Phát cảnh</option>
             </select>
           </div>
           <div class="field-row">
-            <label for="randDur">Giây/lượt</label>
-            <input type="number" id="randDur" min="3" max="20" value="6" />
+            <label for="randDur" data-i18n="rand_dur">Giây / lượt</label>
+            <input type="number" id="randDur" name="randDur" min="3" max="20" value="6" />
           </div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <button type="submit" class="accent small" id="startRandomBtn">Bắt đầu chạy ngẫu nhiên</button>
-          <button type="button" class="secondary small" id="nextRandomBtn" disabled>Lượt kế</button>
-          <button type="button" class="warm small" id="stopRandomBtn" disabled>Dừng</button>
-          <span id="randStatus" aria-live="polite" style="font-size:0.78rem;color:var(--muted)">Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.</span>
+          <button type="submit" class="accent small" id="startRandomBtn" data-i18n="rand_start">Bắt đầu chạy ngẫu nhiên</button>
+          <button type="button" class="secondary small" id="nextRandomBtn" data-i18n="rand_next" disabled>Lượt kế</button>
+          <button type="button" class="warm small" id="stopRandomBtn" data-i18n="rand_stop" disabled>Dừng</button>
+          <span id="randStatus" aria-live="polite" data-i18n="rand_hint" style="font-size:0.78rem;color:var(--muted)">Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.</span>
         </div>
       </form>
       <div class="corpus-scroll" id="randQueueBox" style="margin-top:8px;max-height:220px;display:none"></div>
     </div>
 
     <div class="drawer" id="refineDrawer">
-      <strong>Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
-      <input id="followupInput" type="text" style="width:100%;padding:6px 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px" placeholder="Nhập gợi ý bổ sung lượt 2..." />
+      <strong data-i18n="refine_heading">Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
+      <input id="followupInput" type="text" style="width:100%;height:34px;padding:0 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px;font-size:0.84rem" data-i18n-placeholder="refine_ph" placeholder="Nhập gợi ý bổ sung lượt 2..." />
       <div style="margin-top:7px;display:flex;justify-content:space-between;align-items:center">
         <span id="rocchioInfo">Khung mẫu: +0 thích / -0 loại</span>
         <div>
-          <button type="button" class="secondary small" id="clearFeedbackBtn">Xóa mẫu</button>
-          <button type="button" class="small" id="runRefineBtn">Chạy tinh chỉnh (/api/refine)</button>
+          <button type="button" class="secondary small" id="clearFeedbackBtn" data-i18n="btn_clear_fb">Xóa mẫu</button>
+          <button type="button" class="small" id="runRefineBtn" data-i18n="btn_run_refine">Chạy tinh chỉnh</button>
         </div>
       </div>
     </div>
 
     <div id="demoAlertBox" style="display:none;background:#fdf3ee;border-left:4px solid #c85a3b;padding:10px 12px;border-radius:5px;margin-bottom:10px;font-size:0.85rem">
-      <strong>Chưa gắn chỉ mục:</strong>
-      <button type="button" class="small" id="mountDemoBtn" style="margin-left:8px">Gắn ngay kho mẫu</button>
+      <strong data-i18n="unmounted_lbl">Chưa gắn chỉ mục:</strong>
+      <button type="button" class="small" id="mountDemoBtn" data-i18n="btn_mount_demo" style="margin-left:8px">Gắn ngay kho mẫu</button>
     </div>
 
     <div id="demoChips" style="display:none;margin-bottom:9px;font-size:0.78rem">
-      <span style="color:#516b72;font-weight:600;margin-right:4px">Truy vấn mẫu:</span>
+      <span data-i18n="sample_queries_lbl" style="color:#516b72;font-weight:600;margin-right:4px">Truy vấn mẫu:</span>
       <span id="demoChipsList"></span>
     </div>
 
-    <div class="kbd-hint">
+    <div class="kbd-hint" id="kbdHint">
       Phím tắt: <code>J / ↓</code> đoạn kế · <code>K / ↑</code> đoạn trước · <code>Enter</code> phát · <code>[</code> 4s trước · <code>]</code> 4s sau · <code>C</code> so sánh cạnh nhau
     </div>
 
-    <div class="meta-line" id="statusLine">Nhập câu mô tả tiếng Việt hoặc bấm một truy vấn mẫu.</div>
+    <div class="meta-line" id="statusLine" data-i18n="status_idle">Nhập câu mô tả tiếng Việt hoặc tiếng Anh, hoặc bấm một truy vấn mẫu.</div>
     <div class="timing-bar" id="timingBar"></div>
     <div id="resultsList"></div>
   </section>
@@ -457,31 +481,258 @@
   <section class="panel">
     <video id="videoPlayer" controls preload="metadata"></video>
     <div class="context-nav">
-      <button type="button" class="secondary small" id="peekBeforeBtn">Xem 4s trước ([)</button>
-      <button type="button" class="secondary small" id="replayCoreBtn">Phát lại đoạn</button>
-      <button type="button" class="secondary small" id="peekAfterBtn">Xem 4s sau (])</button>
-      <button type="button" class="secondary small" id="explainActiveBtn">Giải thích đoạn này</button>
+      <button type="button" class="secondary small" id="peekBeforeBtn" data-i18n="btn_peek_before">Xem 4s trước ([)</button>
+      <button type="button" class="secondary small" id="replayCoreBtn" data-i18n="btn_replay">Phát lại đoạn</button>
+      <button type="button" class="secondary small" id="peekAfterBtn" data-i18n="btn_peek_after">Xem 4s sau (])</button>
+      <button type="button" class="secondary small" id="explainActiveBtn" data-i18n="btn_explain_active">Giải thích đoạn này</button>
     </div>
-    <div class="seek-status" id="seekInfo">Chọn một kết quả bên trái để phát đúng khoảng thời gian.</div>
+    <div class="seek-status" id="seekInfo" data-i18n="seek_idle">Chọn một kết quả bên trái để phát đúng khoảng thời gian.</div>
 
     <div class="explain-panel" id="explainBox" aria-live="polite"></div>
 
     <div class="compare-panel" id="compareBox">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <strong style="font-size:0.88rem" id="compareTitle">So sánh cạnh nhau</strong>
-        <button type="button" class="secondary small" id="closeCompareBtn">Đóng</button>
+        <strong style="font-size:0.88rem" id="compareTitle" data-i18n="compare_title">So sánh cạnh nhau</strong>
+        <button type="button" class="secondary small" id="closeCompareBtn" data-i18n="btn_close">Đóng</button>
       </div>
       <video id="comparePlayer" controls preload="metadata" style="max-height:240px"></video>
     </div>
 
     <div id="similarSection" style="margin-top:14px;display:none">
-      <strong style="font-size:0.88rem">Khung hình gần nhất trong kho:</strong>
+      <strong style="font-size:0.88rem" data-i18n="similar_title">Khung hình gần nhất trong kho:</strong>
       <div class="similar-grid" id="similarGrid"></div>
     </div>
   </section>
 </main>
 
 <script>
+let uiLang = localStorage.getItem('cvr_ui_lang') === 'en' ? 'en' : 'vi';
+let lastHealthData = null;
+let lastSampleItems = [];
+let lastSearchData = null;
+
+const CONFIG_SHORT_LABELS = {
+  vi: {
+    A1: 'Chỉ hình ảnh (SigLIP 2)',
+    A2: 'Chỉ lời thoại (ASR + Halo)',
+    A3: 'Chỉ chữ trên hình (OCR)',
+    B1: 'Hợp nhất đều 3 kênh (1:1:1)',
+    B2: 'Hợp nhất có ngữ nghĩa ASR',
+    B3: 'Hợp nhất thích ứng CAIR',
+    C0: 'Chuỗi thời gian không ngữ nghĩa',
+    C1: 'Thích ứng + ngữ nghĩa + DP',
+    C2: 'Tinh chỉnh biên kẹp cảnh',
+    D1: 'Đầy đủ (Từ chối + Xếp hạng)',
+  },
+  en: {
+    A1: 'Visual only (SigLIP 2)',
+    A2: 'Speech only (ASR + Halo)',
+    A3: 'Scene text only (OCR)',
+    B1: 'Uniform 3-channel RRF (1:1:1)',
+    B2: 'RRF + Semantic ASR',
+    B3: 'Query-adaptive RRF (CAIR)',
+    C0: 'Temporal DP (lexical)',
+    C1: 'Adaptive + Semantic + DP',
+    C2: 'Shot-clamped boundary refine',
+    D1: 'Full (Abstention + Reranker)',
+  },
+};
+
+const I18N = {
+  vi: {
+    lbl_index: 'Chỉ mục:',
+    lbl_config: 'Cấu hình:',
+    connecting: 'Đang kết nối...',
+    search_ph: 'Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…',
+    btn_search: 'Tìm đoạn',
+    tab_params: 'Tham số',
+    tab_ab: 'So sánh 2 cấu hình',
+    tab_bench: 'Chấm A1–D1',
+    tab_corpus: 'Xem dữ liệu kho',
+    tab_reverse: 'Tìm ảnh / clip',
+    tab_describe: 'Mô tả & Chương',
+    tab_random: 'Chạy ngẫu nhiên',
+    tab_refine: 'Lọc lượt 2',
+    rand_heading: 'Chạy ngẫu nhiên nhiều lượt video (song ngữ Việt – Anh)',
+    rand_rounds: 'Số lượt',
+    rand_lang: 'Ngôn ngữ',
+    rand_lang_all: 'Việt + Anh',
+    rand_lang_vi: 'Tiếng Việt',
+    rand_lang_en: 'Tiếng Anh',
+    rand_mode: 'Chế độ',
+    rand_mode_search: 'Tìm & phát',
+    rand_mode_clips: 'Phát cảnh',
+    rand_dur: 'Giây / lượt',
+    rand_start: 'Bắt đầu chạy ngẫu nhiên',
+    rand_next: 'Lượt kế',
+    rand_stop: 'Dừng',
+    rand_hint: 'Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.',
+    refine_heading: 'Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại',
+    refine_ph: 'Nhập gợi ý bổ sung lượt 2...',
+    btn_clear_fb: 'Xóa mẫu',
+    btn_run_refine: 'Chạy tinh chỉnh',
+    unmounted_lbl: 'Chưa gắn chỉ mục:',
+    btn_mount_demo: 'Gắn ngay kho mẫu',
+    sample_queries_lbl: 'Truy vấn mẫu:',
+    status_idle: 'Nhập câu mô tả tiếng Việt hoặc tiếng Anh, hoặc bấm một truy vấn mẫu.',
+    btn_peek_before: 'Xem 4s trước ([)',
+    btn_replay: 'Phát lại đoạn',
+    btn_peek_after: 'Xem 4s sau (])',
+    btn_explain_active: 'Giải thích đoạn này',
+    seek_idle: 'Chọn một kết quả bên trái để phát đúng khoảng thời gian.',
+    compare_title: 'So sánh cạnh nhau',
+    btn_close: 'Đóng',
+    similar_title: 'Khung hình gần nhất trong kho:',
+    kbd_html: 'Phím tắt: <code>J / ↓</code> đoạn kế · <code>K / ↑</code> đoạn trước · <code>Enter</code> phát · <code>[</code> 4s trước · <code>]</code> 4s sau · <code>C</code> so sánh cạnh nhau',
+    rev_heading: 'Truy vấn ngược bằng ảnh ngoài, ảnh + chữ hoặc clip ngắn',
+    desc_heading: 'Sinh mô tả 2 tầng (Cảnh → Chương & Tóm tắt)',
+    btn_run_desc: 'Tạo mô tả & phân chương',
+    btn_run_ab: 'Chạy so sánh',
+    btn_run_bench: 'Chấm trên kho hiện tại',
+  },
+  en: {
+    lbl_index: 'Index:',
+    lbl_config: 'Config:',
+    connecting: 'Connecting...',
+    search_ph: 'Search scenes, speech, or on-screen text (English or Vietnamese)…',
+    btn_search: 'Search',
+    tab_params: 'Parameters',
+    tab_ab: 'A/B Compare',
+    tab_bench: 'Benchmark A1–D1',
+    tab_corpus: 'Corpus Inspector',
+    tab_reverse: 'Image / Clip Search',
+    tab_describe: 'Describe & Chapters',
+    tab_random: 'Random Rounds',
+    tab_refine: 'Turn-2 Refine',
+    rand_heading: 'Randomized multi-round video runner (bilingual VI – EN)',
+    rand_rounds: 'Rounds',
+    rand_lang: 'Language',
+    rand_lang_all: 'VI + EN',
+    rand_lang_vi: 'Vietnamese',
+    rand_lang_en: 'English',
+    rand_mode: 'Mode',
+    rand_mode_search: 'Search & play',
+    rand_mode_clips: 'Random clips',
+    rand_dur: 'Sec / round',
+    rand_start: 'Start random rounds',
+    rand_next: 'Next round',
+    rand_stop: 'Stop',
+    rand_hint: 'Each click shuffles a fresh sequence of video rounds.',
+    refine_heading: 'Turn-2 refinement and positive / negative frame feedback',
+    refine_ph: 'Enter a turn-2 refinement hint...',
+    btn_clear_fb: 'Clear frames',
+    btn_run_refine: 'Run refine',
+    unmounted_lbl: 'No index mounted:',
+    btn_mount_demo: 'Mount demo index',
+    sample_queries_lbl: 'Sample queries:',
+    status_idle: 'Enter an English or Vietnamese query, or click a sample query above.',
+    btn_peek_before: 'Peek -4s ([)',
+    btn_replay: 'Replay segment',
+    btn_peek_after: 'Peek +4s (])',
+    btn_explain_active: 'Explain segment',
+    seek_idle: 'Select a result on the left to play the exact [start, end) range.',
+    compare_title: 'Side-by-side compare',
+    btn_close: 'Close',
+    similar_title: 'Nearest frames in archive:',
+    kbd_html: 'Shortcuts: <code>J / ↓</code> next · <code>K / ↑</code> prev · <code>Enter</code> play · <code>[</code> -4s · <code>]</code> +4s · <code>C</code> compare',
+    rev_heading: 'Reverse search by image, composed image + text, or short clip',
+    desc_heading: '2-Tier Video Description (Scenes → Chapters & Summary)',
+    btn_run_desc: 'Generate description & chapters',
+    btn_run_ab: 'Run comparison',
+    btn_run_bench: 'Run benchmark',
+  },
+};
+
+function t(key) {
+  return (I18N[uiLang] && I18N[uiLang][key]) || I18N.vi[key] || key;
+}
+
+function renderSampleChips() {
+  const box = document.getElementById('demoChipsList');
+  const chips = document.getElementById('demoChips');
+  if (!box || !chips) return;
+  box.innerHTML = '';
+  lastSampleItems.forEach(it => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secondary small';
+    b.style.margin = '2px 4px 2px 0';
+    b.textContent = uiLang === 'en' ? (it.label_en || it.label) : it.label;
+    b.onclick = () => trySample(it.query);
+    box.appendChild(b);
+  });
+  chips.style.display = lastSampleItems.length ? 'block' : 'none';
+}
+
+function renderHeaderStatus() {
+  const badge = document.getElementById('healthBadge');
+  const dBadge = document.getElementById('driveBadge');
+  if (!lastHealthData) return;
+  const h = lastHealthData;
+  const c = h.counts || {};
+  badge.textContent = uiLang === 'en'
+    ? `${h.index} · ${c.videos || 0} videos · ${c.asr || 0} ASR · ${c.ocr || 0} OCR`
+    : `${h.index} · ${c.videos || 0} video · ${c.asr || 0} ASR · ${c.ocr || 0} OCR`;
+  if (dBadge && h.drive_media && h.drive_media.configured) {
+    dBadge.style.display = 'inline-block';
+    dBadge.href = h.drive_media.folder_url || '#';
+    dBadge.textContent = uiLang === 'en'
+      ? `Local ${h.local_video_count}/${c.videos} · Drive ${h.drive_media.total_drive_videos} files`
+      : `Trên máy ${h.local_video_count}/${c.videos} · Drive ${h.drive_media.total_drive_videos} mã`;
+    dBadge.title = uiLang === 'en'
+      ? 'Local cached videos in current index and total videos configured on Google Drive'
+      : 'Số video của kho hiện tại trên máy và tổng số mã đã cấu hình trên Google Drive';
+  }
+  const cSel = document.getElementById('configSelector');
+  if (cSel && cSel.options.length) {
+    const prev = cSel.value;
+    Array.from(cSel.options).forEach(opt => {
+      const cid = opt.value;
+      const shortLbl = (CONFIG_SHORT_LABELS[uiLang] && CONFIG_SHORT_LABELS[uiLang][cid]) || cid;
+      opt.textContent = `${cid} · ${shortLbl}`;
+    });
+    cSel.value = prev;
+  }
+}
+
+function applyUiLang(lang) {
+  uiLang = lang === 'en' ? 'en' : 'vi';
+  localStorage.setItem('cvr_ui_lang', uiLang);
+  document.documentElement.lang = uiLang;
+  const viBtn = document.getElementById('langViBtn');
+  const enBtn = document.getElementById('langEnBtn');
+  if (viBtn) viBtn.setAttribute('aria-pressed', String(uiLang === 'vi'));
+  if (enBtn) enBtn.setAttribute('aria-pressed', String(uiLang === 'en'));
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.setAttribute('placeholder', t(key));
+  });
+  const kbd = document.getElementById('kbdHint');
+  if (kbd) kbd.innerHTML = t('kbd_html');
+  const revH = document.getElementById('revHeading');
+  if (revH) revH.textContent = t('rev_heading');
+  const descH = document.getElementById('descHeading');
+  if (descH) descH.textContent = t('desc_heading');
+  const runDesc = document.getElementById('runDescBtn');
+  if (runDesc) runDesc.textContent = t('btn_run_desc');
+  const runAb = document.getElementById('runAbBtn');
+  if (runAb) runAb.textContent = t('btn_run_ab');
+  const runBench = document.getElementById('runBenchBtn');
+  if (runBench) runBench.textContent = t('btn_run_bench');
+
+  renderHeaderStatus();
+  renderSampleChips();
+  if (typeof renderRandomQueue === 'function') renderRandomQueue();
+  if (lastSearchData) renderResponse(lastSearchData);
+}
+
+document.getElementById('langViBtn').onclick = () => applyUiLang('vi');
+document.getElementById('langEnBtn').onclick = () => applyUiLang('en');
 let stopTimerId = null;
 let compareTimerId = null;
 let activeEndSec = null;
@@ -677,32 +928,43 @@ function escapeText(value) {
 
 function renderTimingsAndWeights(data) {
   const bar = document.getElementById('timingBar');
-  const t = data.timings || {};
+  const tm = data.timings || {};
   const w = data.effective_weights || {};
-  const langTag = data.query_language && data.query_language !== 'vi'
-    ? `<span class="timing-pill">Ngôn ngữ: <strong>${data.query_language.toUpperCase()}</strong></span>`
+  const isEn = uiLang === 'en';
+  const langTag = data.query_language
+    ? `<span class="timing-pill">${isEn ? 'Language' : 'Ngôn ngữ'}: <strong>${data.query_language.toUpperCase()}</strong></span>`
     : '';
-  bar.innerHTML = `
+  bar.innerHTML = isEn ? `
+    <span class="timing-pill">Config: <strong>${data.config_id}</strong></span>
+    ${langTag}
+    <span class="timing-pill">Weights α: Img=${w.image ?? '-'} · ASR=${w.asr ?? '-'} · OCR=${w.ocr ?? '-'} · Sem=${w.asr_sem ?? '-'}</span>
+    <span class="timing-pill">Image mmap: <strong>${tm.image_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">FTS5 BM25: <strong>${tm.fts5_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Semantic: <strong>${tm.hybrid_asr_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Fusion+DP: <strong>${tm.fusion_dp_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Total: <strong>${data.elapsed_ms} ms</strong></span>
+  ` : `
     <span class="timing-pill">Cấu hình: <strong>${data.config_id}</strong></span>
     ${langTag}
-    <span class="timing-pill">Trọng số α: Img=${w.image ?? '-'} · ASR=${w.asr ?? '-'} · OCR=${w.ocr ?? '-'} · Sem=${w.asr_sem ?? '-'}</span>
-    <span class="timing-pill">Ảnh mmap: <strong>${t.image_ms ?? 0} ms</strong></span>
-    <span class="timing-pill">FTS5 BM25: <strong>${t.fts5_ms ?? 0} ms</strong></span>
-    <span class="timing-pill">Hybrid Sem: <strong>${t.hybrid_asr_ms ?? 0} ms</strong></span>
-    <span class="timing-pill">RRF+DANTE+C2: <strong>${t.fusion_dp_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Trọng số α: Ảnh=${w.image ?? '-'} · Lời=${w.asr ?? '-'} · Chữ=${w.ocr ?? '-'} · Ngữ nghĩa=${w.asr_sem ?? '-'}</span>
+    <span class="timing-pill">Ảnh mmap: <strong>${tm.image_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">FTS5 BM25: <strong>${tm.fts5_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Ngữ nghĩa: <strong>${tm.hybrid_asr_ms ?? 0} ms</strong></span>
+    <span class="timing-pill">Gộp + DP: <strong>${tm.fusion_dp_ms ?? 0} ms</strong></span>
     <span class="timing-pill">Tổng: <strong>${data.elapsed_ms} ms</strong></span>
   `;
   if (data.diacritics_status === 'restored' || data.diacritics_status === 'unavailable') {
     const note = document.createElement('div');
     note.className = 'diacritics-note';
     note.textContent = data.diacritics_status === 'restored'
-      ? `Đã thêm dấu (${t.diacritics_ms} ms) · ${data.restored_clauses.join(' → ')}`
-      : 'Mô hình thêm dấu chưa sẵn sàng. Hệ thống đã tìm bằng câu gốc.';
+      ? (isEn ? `Restored diacritics (${tm.diacritics_ms} ms) · ${data.restored_clauses.join(' → ')}` : `Đã thêm dấu (${tm.diacritics_ms} ms) · ${data.restored_clauses.join(' → ')}`)
+      : (isEn ? 'Diacritic model unavailable. Searched with original query.' : 'Mô hình thêm dấu chưa sẵn sàng. Hệ thống đã tìm bằng câu gốc.');
     bar.appendChild(note);
   }
 }
 
 function renderResponse(data) {
+  lastSearchData = data;
   const line = document.getElementById('statusLine');
   const list = document.getElementById('resultsList');
   list.innerHTML = '';
@@ -711,10 +973,14 @@ function renderResponse(data) {
   renderTimingsAndWeights(data);
 
   if (data.status === 'no_match') {
-    line.innerHTML = `Kết quả [<code>${data.config_id}</code>]: <strong>no_match (Từ chối trả kết quả)</strong> · Lý do chẩn đoán: <code>${data.diagnostic_reason}</code> · Top video trước cổng: <code>${(data.pre_gate_top_videos || []).join(', ') || '-'}</code>`;
+    line.innerHTML = uiLang === 'en'
+      ? `Result [<code>${data.config_id}</code>]: <strong>no_match (Abstained)</strong> · Diagnostic: <code>${data.diagnostic_reason}</code> · Pre-gate videos: <code>${(data.pre_gate_top_videos || []).join(', ') || '-'}</code>`
+      : `Kết quả [<code>${data.config_id}</code>]: <strong>no_match (Từ chối trả kết quả)</strong> · Lý do chẩn đoán: <code>${data.diagnostic_reason}</code> · Top video trước cổng: <code>${(data.pre_gate_top_videos || []).join(', ') || '-'}</code>`;
     return;
   }
-  line.innerHTML = `Tìm thấy <strong>${data.hits.length}</strong> đoạn · Cấu hình <code>${data.config_id}</code> · Chỉ mục <code>${data.index}</code> · Tách vế: <strong>${escapeText(data.clauses.join(' → '))}</strong>`;
+  line.innerHTML = uiLang === 'en'
+    ? `Found <strong>${data.hits.length}</strong> segments · Config <code>${data.config_id}</code> · Index <code>${data.index}</code> · Clauses: <strong>${escapeText(data.clauses.join(' → '))}</strong>`
+    : `Tìm thấy <strong>${data.hits.length}</strong> đoạn · Cấu hình <code>${data.config_id}</code> · Chỉ mục <code>${data.index}</code> · Tách vế: <strong>${escapeText(data.clauses.join(' → '))}</strong>`;
 
   data.hits.forEach((h, idx) => {
     const card = document.createElement('div');
@@ -726,8 +992,11 @@ function renderResponse(data) {
       const hMark = vt.in_halo ? '±4s' : '';
       return `<span class="vote-pill" title="raw=${vt.raw_score}, α=${vt.alpha}">${vt.channel}${hMark} #${vt.rank} (+${vt.rrf_score.toFixed(4)})</span>`;
     }).join('');
+    const isEn = uiLang === 'en';
     const stripHtml = (h.filmstrip || []).map(f => {
-      const lbl = f.role === 'before' ? 'Trước (-4s)' : (f.role === 'after' ? 'Sau (+4s)' : 'Neo khớp');
+      const lbl = f.role === 'before'
+        ? (isEn ? 'Before (-4s)' : 'Trước (-4s)')
+        : (f.role === 'after' ? (isEn ? 'After (+4s)' : 'Sau (+4s)') : (isEn ? 'Anchor' : 'Neo khớp'));
       return `<figure class="${f.role}"><img src="${f.thumb}" alt="${lbl}"/><figcaption>${lbl} · ${fmtMs(f.pts_ms)}</figcaption></figure>`;
     }).join('');
     const evHtml = (h.evidence || []).map(ev => {
@@ -745,12 +1014,12 @@ function renderResponse(data) {
       <div class="filmstrip">${stripHtml}</div>
       <div style="margin-bottom:8px">${evHtml}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="small" data-act="play">Phát đoạn này</button>
-        <button type="button" class="secondary small" data-act="cmp">So sánh cạnh nhau (C)</button>
-        <button type="button" class="secondary small" data-act="sim">Tìm cảnh tương tự</button>
-        <button type="button" class="secondary small" data-act="explain">Giải thích đoạn</button>
-        <button type="button" class="secondary small" data-act="pos">+ Giống cảnh cần tìm</button>
-        <button type="button" class="secondary small" data-act="neg">- Loại cảnh này</button>
+        <button type="button" class="small" data-act="play">${isEn ? 'Play segment' : 'Phát đoạn này'}</button>
+        <button type="button" class="secondary small" data-act="cmp">${isEn ? 'Compare (C)' : 'So sánh cạnh nhau (C)'}</button>
+        <button type="button" class="secondary small" data-act="sim">${isEn ? 'Similar scenes' : 'Tìm cảnh tương tự'}</button>
+        <button type="button" class="secondary small" data-act="explain">${isEn ? 'Explain' : 'Giải thích đoạn'}</button>
+        <button type="button" class="secondary small" data-act="pos">${isEn ? '+ Relevant' : '+ Giống cảnh cần tìm'}</button>
+        <button type="button" class="secondary small" data-act="neg">${isEn ? '- Exclude' : '- Loại cảnh này'}</button>
       </div>
     `;
     card.onclick = () => highlightSelection(idx);
@@ -1288,7 +1557,8 @@ function renderRandomQueue() {
       row.style.fontWeight = '600';
     }
     const langBadge = it.video_lang === 'en' ? 'EN' : 'VI';
-    row.innerHTML = `<strong>Lượt ${it.round_index}/${randItems.length}</strong> · <code>${langBadge}</code> · <strong>${escapeText(it.vid)}</strong> <code>[${fmtMs(it.start_ms)}–${fmtMs(it.end_ms)})</code> · ${escapeText(it.query.slice(0, 72))}`;
+    const roundLbl = uiLang === 'en' ? `Round ${it.round_index}/${randItems.length}` : `Lượt ${it.round_index}/${randItems.length}`;
+    row.innerHTML = `<strong>${roundLbl}</strong> · <code>${langBadge}</code> · <strong>${escapeText(it.vid)}</strong> <code>[${fmtMs(it.start_ms)}–${fmtMs(it.end_ms)})</code> · ${escapeText(it.query.slice(0, 72))}`;
     row.onclick = () => {
       randActive = true;
       document.getElementById('stopRandomBtn').disabled = false;
@@ -1388,6 +1658,7 @@ document.getElementById('nextRandomBtn').onclick = () => {
 document.getElementById('stopRandomBtn').onclick = () => stopRandomRun(true);
 
 document.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   if (e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') return;
   if (!currentHits.length) return;
@@ -1486,17 +1757,10 @@ async function refreshHealth() {
     const r = await fetch('/health');
     if (r.ok) {
       const h = await r.json();
+      lastHealthData = h;
       configsDetail = h.configs_detail || {};
       document.getElementById('benchUnseenLabel').hidden = h.index !== 'ext-vn-24';
       if (h.index !== 'ext-vn-24') document.getElementById('benchUnseen').checked = false;
-      badge.textContent = `${h.index} · ${h.counts.videos || 0} video · ${h.counts.asr || 0} ASR · ${h.counts.ocr || 0} OCR`;
-      const dBadge = document.getElementById('driveBadge');
-      if (dBadge && h.drive_media && h.drive_media.configured) {
-        dBadge.style.display = 'inline-block';
-        dBadge.href = h.drive_media.folder_url || '#';
-        dBadge.textContent = `Trên máy ${h.local_video_count}/${h.counts.videos} · Drive ${h.drive_media.total_drive_videos} mã`;
-        dBadge.title = 'Số video của kho hiện tại trên máy và tổng số mã đã cấu hình trên Google Drive';
-      }
       alertBox.style.display = 'none';
 
       // Populate index selector
@@ -1509,39 +1773,29 @@ async function refreshHealth() {
         iSel.appendChild(o);
       });
 
-      // Populate config selectors
+      // Populate config selectors with clean non-truncated labels
       const cSel = document.getElementById('configSelector');
       const abL = document.getElementById('abLeftSel');
       const abR = document.getElementById('abRightSel');
       const prevCfg = cSel.value || h.default_config;
       cSel.innerHTML = ''; abL.innerHTML = ''; abR.innerHTML = '';
       (h.available_configs || []).forEach(cid => {
-        const desc = configsDetail[cid] ? configsDetail[cid].description.split('(')[0].trim() : cid;
-        const opt1 = new Option(`${cid} · ${desc.slice(0, 34)}`, cid, false, cid === prevCfg);
+        const shortLbl = (CONFIG_SHORT_LABELS[uiLang] && CONFIG_SHORT_LABELS[uiLang][cid]) || cid;
+        const opt1 = new Option(`${cid} · ${shortLbl}`, cid, false, cid === prevCfg);
         const opt2 = new Option(cid, cid, false, cid === 'A1');
         const opt3 = new Option(cid, cid, false, cid === 'D1');
         cSel.add(opt1); abL.add(opt2); abR.add(opt3);
       });
       syncSandboxInputsFromConfig(cSel.value);
+      renderHeaderStatus();
 
       const sq = await fetch('/api/sample-queries');
       if (sq.ok) {
-        const items = await sq.json();
-        const box = document.getElementById('demoChipsList');
-        box.innerHTML = '';
-        items.forEach(it => {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'secondary small';
-          b.style.margin = '2px 4px 2px 0';
-          b.textContent = it.label;
-          b.onclick = () => trySample(it.query);
-          box.appendChild(b);
-        });
-        chips.style.display = items.length ? 'block' : 'none';
+        lastSampleItems = await sq.json();
+        renderSampleChips();
       }
     } else {
-      badge.textContent = 'Chưa gắn chỉ mục (HTTP 503)';
+      badge.textContent = uiLang === 'en' ? 'No index mounted (HTTP 503)' : 'Chưa gắn chỉ mục (HTTP 503)';
       alertBox.style.display = 'block';
       chips.style.display = 'none';
     }
@@ -1553,6 +1807,7 @@ document.getElementById('mountDemoBtn').onclick = async () => {
   if (r.ok) await refreshHealth();
 };
 
+applyUiLang(uiLang);
 refreshHealth();
 </script>
 </body>

@@ -1,5 +1,5 @@
-Scene Intelligence Retrieval (SIR): Thông báo bản quyền phần mềm mã nguồn mở (NOTICE)
-=====================================================================================
+Context Video Retrieval (sir): Thông báo bản quyền phần mềm mã nguồn mở (NOTICE)
+================================================================================
 
 Gói ứng dụng chính `sir/` được phân phối theo giấy phép Apache License 2.0 và chỉ tích hợp
 các thư viện / trọng số mô hình có giấy phép mở tương thích thương mại & học thuật:

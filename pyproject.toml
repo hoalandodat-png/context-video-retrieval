@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "scene-intelligence-retrieval"
-version = "0.5.0"
-description = "Local Vietnamese video moment retrieval across visual frames, speech (PhoWhisper), and scene text (PP-OCRv5 + VietOCR)."
+name = "context-video-retrieval"
+version = "0.5.1"
+description = "Local bilingual (Vietnamese-English) context-aware video moment retrieval across visual frames, speech, and scene text, with reverse search and 2-tier captioning."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11,<3.14"
@@ -17,6 +17,10 @@ keywords = [
     "moment-retrieval",
     "multimodal-ir",
     "context-aware",
+    "bilingual",
+    "cross-lingual",
+    "reverse-image-search",
+    "video-captioning",
     "vietnamese-nlp",
     "siglip2",
     "faster-whisper",
@@ -47,10 +51,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hoalandodat-png/scene-intelligence-retrieval"
-Repository = "https://github.com/hoalandodat-png/scene-intelligence-retrieval.git"
-Issues = "https://github.com/hoalandodat-png/scene-intelligence-retrieval/issues"
-Documentation = "https://github.com/hoalandodat-png/scene-intelligence-retrieval#readme"
+Homepage = "https://github.com/hoalandodat-png/context-video-retrieval"
+Repository = "https://github.com/hoalandodat-png/context-video-retrieval.git"
+Issues = "https://github.com/hoalandodat-png/context-video-retrieval/issues"
+Documentation = "https://github.com/hoalandodat-png/context-video-retrieval#readme"
 
 [project.optional-dependencies]
 dev = [

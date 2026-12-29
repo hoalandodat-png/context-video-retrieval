@@ -1,4 +1,4 @@
-# Scene Intelligence Retrieval
+# Context Video Retrieval
 
 Hệ thống truy xuất khoảnh khắc video song ngữ Việt–Anh chạy cục bộ trên ba nguồn tín hiệu: khung hình, lời thoại và chữ xuất hiện trên hình. Bản tiếng Anh: [README.md](README.md).
 

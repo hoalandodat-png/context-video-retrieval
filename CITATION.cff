@@ -1,20 +1,21 @@
 cff-version: 1.2.0
-title: "Scene Intelligence Retrieval: Context-Aware Multimodal Video Corpus Moment Retrieval for Vietnamese"
-message: "If you use Scene Intelligence Retrieval in your research or engineering work, please cite it using the metadata below."
+title: "Context Video Retrieval: Bilingual Context-Aware Multimodal Video Moment Retrieval"
+message: "If you use Context Video Retrieval in your research or engineering work, please cite it using the metadata below."
 type: software
 authors:
   - family-names: "Đỗ"
     given-names: "Phú Đạt"
     alias: "Synful Orchild"
-repository-code: "https://github.com/hoalandodat-png/scene-intelligence-retrieval"
-url: "https://github.com/hoalandodat-png/scene-intelligence-retrieval"
+repository-code: "https://github.com/hoalandodat-png/context-video-retrieval"
+url: "https://github.com/hoalandodat-png/context-video-retrieval"
 license: "Apache-2.0"
-version: "0.5.0"
+version: "0.5.1"
 date-released: "2026-12-29"
 keywords:
   - "video corpus moment retrieval"
   - "context-aware information retrieval"
-  - "vietnamese multimodal search"
+  - "bilingual multimodal search"
+  - "reverse video retrieval"
   - "siglip2"
   - "phowhisper"
   - "paddleocr"

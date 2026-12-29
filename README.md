@@ -1,4 +1,4 @@
-# Scene Intelligence Retrieval
+# Context Video Retrieval
 
 Local bilingual (Vietnamese–English) video moment retrieval across visual frames, speech transcripts, and on-screen text. Vietnamese guide: [README_VI.md](README_VI.md).
 
@@ -77,8 +77,8 @@ Video files and frame thumbnails are kept outside Git and mapped by file ID and 
 Requires Python 3.11 or 3.12.
 
 ```powershell
-git clone https://github.com/hoalandodat-png/scene-intelligence-retrieval.git
-cd scene-intelligence-retrieval
+git clone https://github.com/hoalandodat-png/context-video-retrieval.git
+cd context-video-retrieval
 
 uv venv --python 3.12 .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,ml]"

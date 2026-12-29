@@ -1,4 +1,4 @@
-# Dừng đúng tiến trình Uvicorn của dự án chạy ngầm trên Windows.
+﻿# Dừng đúng tiến trình Uvicorn của dự án chạy ngầm trên Windows.
 [CmdletBinding(SupportsShouldProcess)]
 param([ValidateRange(1, 65535)][int]$Port = 8000)
 
@@ -19,7 +19,7 @@ if ($server.Name -ne 'python.exe' -or $server.CommandLine -notmatch $command -or
     throw "Port $Port is not owned by this project's Uvicorn server."
 }
 
-if ($PSCmdlet.ShouldProcess("Scene Intelligence Retrieval (PID $($server.ProcessId), port $Port)", "Stop")) {
+if ($PSCmdlet.ShouldProcess("Context Video Retrieval (PID $($server.ProcessId), port $Port)", "Stop")) {
     Stop-Process -Id $server.ProcessId
-    Write-Output "Stopped Scene Intelligence Retrieval on port $Port."
+    Write-Output "Stopped Context Video Retrieval on port $Port."
 }

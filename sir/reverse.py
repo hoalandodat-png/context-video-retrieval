@@ -6,6 +6,7 @@ from collections import Counter
 from contextlib import closing
 import json
 import random
+import re
 import time
 from typing import Any, Literal
 
@@ -763,6 +764,37 @@ def explain_segment(
     )
 
 
+_SILENT_VIDEO_PROMPTS: dict[str, str] = {
+    "EXT16": "Kiến trúc và đường làng An Bằng ở Thừa Thiên Huế",
+    "EXT17": "Không gian kiến trúc bên trong Bưu điện Trung tâm Sài Gòn",
+    "EXT19": "Dạo quanh mặt tiền Bưu điện Trung tâm Sài Gòn",
+    "EXT20": "Không gian buôn bán nhộn nhịp tại Chợ Hội An",
+    "EXT21": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh",
+}
+_EMBEDDED_DOT_RE = re.compile(r"[A-Za-zÀ-ỹ]\.[A-Za-zÀ-ỹ]")
+
+
+def _clean_random_candidate_text(raw: str, *, is_ocr: bool) -> str | None:
+    txt = " ".join(str(raw).split()).strip()
+    words = txt.split()
+    if is_ocr:
+        if len(txt) < 14 or len(words) < 3:
+            return None
+        if _EMBEDDED_DOT_RE.search(txt):
+            return None
+        tiny_noise = sum(1 for w in words if len(w) == 1 and w.lower() not in ("a", "i", "ở", "ý", "ô"))
+        if tiny_noise >= 2:
+            return None
+        if txt == txt.upper() and any(ch.isalpha() for ch in txt):
+            txt = txt.capitalize()
+        return txt
+    if len(txt) < 18 or len(words) < 4:
+        return None
+    if _EMBEDDED_DOT_RE.search(txt) or txt.count(".") >= 3:
+        return None
+    return txt
+
+
 def _infer_video_languages(store: IndexStore) -> dict[str, Literal["vi", "en"]]:
     """Xác định ngôn ngữ chính (`vi` hoặc `en`) của từng video trong chỉ mục."""
     langs: dict[str, Literal["vi", "en"]] = {}
@@ -864,30 +896,32 @@ def generate_random_rounds(
                     break
             rng.shuffle(bag)
 
-    # Nạp bằng chứng ASR/OCR của các video được chọn (ưu tiên câu thoại ASR rõ nghĩa, dự phòng OCR khi video không lời)
+    # Nạp bằng chứng ASR/OCR sạch của các video được chọn (ưu tiên câu thoại ASR rõ nghĩa, dự phòng OCR sạch)
     ev_by_vid: dict[str, list[tuple[str, int, int, str]]] = {v: [] for v in set(chosen_vids)}
     with closing(store.connect_ro()) as conn:
+        ev_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(evidence)")}
+        lang_filter = " AND (lang = '' OR lang IN ('vi', 'en'))" if "lang" in ev_cols else ""
         for vid in ev_by_vid:
             asr_rows = conn.execute(
-                "SELECT kind, start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'ASR'",
+                f"SELECT kind, start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'ASR'{lang_filter}",
                 (vid,),
             ).fetchall()
             clean_asr = []
             for r in asr_rows:
-                txt = " ".join(str(r["raw_text"]).split()).strip()
-                if len(txt) >= 18 and len(txt.split()) >= 4:
-                    clean_asr.append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), txt))
+                cleaned = _clean_random_candidate_text(str(r["raw_text"]), is_ocr=False)
+                if cleaned:
+                    clean_asr.append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), cleaned))
             if clean_asr:
                 ev_by_vid[vid] = clean_asr
                 continue
             ocr_rows = conn.execute(
-                "SELECT kind, start_ms, end_ms, raw_text, conf FROM evidence WHERE vid = ? AND kind = 'OCR' AND conf >= 0.80",
+                "SELECT kind, start_ms, end_ms, raw_text, conf FROM evidence WHERE vid = ? AND kind = 'OCR' AND conf >= 0.85",
                 (vid,),
             ).fetchall()
             for r in ocr_rows:
-                txt = " ".join(str(r["raw_text"]).split()).strip()
-                if len(txt) >= 12 and len(txt.split()) >= 3:
-                    ev_by_vid[vid].append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), txt))
+                cleaned = _clean_random_candidate_text(str(r["raw_text"]), is_ocr=True)
+                if cleaned:
+                    ev_by_vid[vid].append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), cleaned))
 
     items: list[RandomRoundItem] = []
     used_spans: set[tuple[str, int]] = set()
@@ -913,8 +947,9 @@ def generate_random_rounds(
             sh_s, sh_e = rng.choice(shots)
             base_s = sh_s
             base_e = min(dur, max(base_s + 3000, min(sh_e, base_s + clip_ms)))
-            query_txt = f"{vid} [{base_s // 1000}s]"
-            snippet = f"Cảnh ngẫu nhiên trên {vid}"
+            silent_prompt = _SILENT_VIDEO_PROMPTS.get(vid)
+            query_txt = silent_prompt or f"Cảnh ngẫu nhiên {vid} ({base_s // 1000}s)"
+            snippet = silent_prompt or f"Cảnh ngẫu nhiên trên {vid}"
 
         start_ms, end_ms = base_s, base_e
         anchors = [base_s]

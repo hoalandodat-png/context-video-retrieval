@@ -239,9 +239,9 @@ def create_app(
         runtime.startup_error = str(exc)
 
     api = FastAPI(
-        title="Scene Intelligence Retrieval API",
+        title="Context Video Retrieval API",
         version=__version__,
-        description="Tìm đoạn video song ngữ Việt–Anh cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
+        description="Tìm khoảnh khắc video song ngữ Việt–Anh cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
     )
     api.state.runtime = runtime
 
@@ -251,7 +251,7 @@ def create_app(
     def serve_ui() -> HTMLResponse:
         if static_html.is_file():
             return HTMLResponse(static_html.read_text(encoding="utf-8"))
-        return HTMLResponse("<h1>Scene Intelligence Retrieval</h1>")
+        return HTMLResponse("<h1>Context Video Retrieval</h1>")
 
     @api.get("/health")
     def health() -> dict[str, object]:
@@ -406,46 +406,46 @@ def create_app(
         store = runtime.ensure_ready()
         if store.version.startswith("bilingual") or store.version.startswith("ext-vn"):
             examples = [
-                {"label": "1. Y tế (Rửa tay phòng bệnh)", "query": "hướng dẫn các bước rửa tay sạch bằng xà phòng và nước"},
-                {"label": "2. Không dấu (Tự khôi phục dấu)", "query": "hoi an so tan khach du lich vi bao damrey"},
-                {"label": "3. Chữ trên hình (OCR đa dòng)", "query": "Màn hình thông báo trường hợp khẩn cấp xin gọi 9-1-1 hoặc 877-ASK-LAPD"},
-                {"label": "4. Giáo dục khí hậu / Lịch sử", "query": "các vùng khí hậu nhiệt đới và gió mùa ở Việt Nam"},
-                {"label": "5. Chuỗi 2 sự kiện nối tiếp (A → B)", "query": "Mỗi ngày bưu cục tiếp nhận trung bình ba mươi đến năm mươi hồ sơ rồi vào thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ"},
-                {"label": "6. Đảo thứ tự (Cổng từ chối D1)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
-                {"label": "7. Đổi mã số sai (Cổng từ chối D1)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
+                {"label": "1. Y tế (Rửa tay phòng bệnh)", "label_en": "1. Health (Hand washing)", "query": "hướng dẫn các bước rửa tay sạch bằng xà phòng và nước"},
+                {"label": "2. Không dấu (Khôi phục dấu)", "label_en": "2. Unaccented VI (Auto-diacritics)", "query": "hoi an so tan khach du lich vi bao damrey"},
+                {"label": "3. Chữ trên hình (OCR đa dòng)", "label_en": "3. On-screen text (Multi-line OCR)", "query": "Màn hình thông báo trường hợp khẩn cấp xin gọi 9-1-1 hoặc 877-ASK-LAPD"},
+                {"label": "4. Khí hậu Việt Nam", "label_en": "4. Climate zones in Vietnam", "query": "các vùng khí hậu nhiệt đới và gió mùa ở Việt Nam"},
+                {"label": "5. Chuỗi 2 sự kiện (A → B)", "label_en": "5. Ordered events (A → B)", "query": "Mỗi ngày bưu cục tiếp nhận trung bình ba mươi đến năm mươi hồ sơ rồi vào thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ"},
+                {"label": "6. Đảo thứ tự (Từ chối D1)", "label_en": "6. Reversed order (D1 reject)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
+                {"label": "7. Sai mã số (Từ chối D1)", "label_en": "7. Wrong code (D1 reject)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
             ]
             if store.version in ("ext-vn-24", "bilingual-vi-en"):
                 examples.extend([
-                    {"label": "8. Nhật thực", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
-                    {"label": "9. Bảo tàng", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
-                    {"label": "10. Lễ hội", "query": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh giữa đường dưới bóng cây"},
-                    {"label": "11. English (Washing hands)", "query": "washing hands with soap and water"},
-                    {"label": "12. English (Solar eclipse)", "query": "solar eclipse crescent in the sky"},
+                    {"label": "8. Nhật thực", "label_en": "8. Solar eclipse", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
+                    {"label": "9. Bảo tàng di sản", "label_en": "9. Heritage museum", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
+                    {"label": "10. Lễ hội rước kiệu", "label_en": "10. Palanquin festival", "query": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh giữa đường dưới bóng cây"},
+                    {"label": "11. Anh → Việt (Rửa tay)", "label_en": "11. EN → VI (Hand washing)", "query": "washing hands with soap and water"},
+                    {"label": "12. Anh → Việt (Nhật thực)", "label_en": "12. EN → VI (Solar eclipse)", "query": "solar eclipse crescent in the sky"},
                 ])
             if store.version == "bilingual-vi-en":
                 examples.extend([
-                    {"label": "13. EN Video (Uber & cars)", "query": "one car serving 30 people instead of 30 cars"},
-                    {"label": "14. EN Video (Globalization)", "query": "diversifying supply chains and globalization differently"},
-                    {"label": "15. EN Video (Build school)", "query": "we built the school with the help of the community"},
-                    {"label": "16. VI → EN (Hợp tác toàn cầu)", "query": "Đây không phải là lúc cho xung đột hay phân cực mà là thời điểm xây dựng lòng tin"},
-                    {"label": "17. EN Video (TSA & DHS)", "query": "TSA officers confiscating more than 2,600 firearms nationwide"},
+                    {"label": "13. Video Anh (Đi chung xe)", "label_en": "13. EN Video (Ridesharing)", "query": "one car serving 30 people instead of 30 cars"},
+                    {"label": "14. Video Anh (Toàn cầu hóa)", "label_en": "14. EN Video (Globalization)", "query": "diversifying supply chains and globalization differently"},
+                    {"label": "15. Video Anh (Xây trường học)", "label_en": "15. EN Video (Build school)", "query": "we built the school with the help of the community"},
+                    {"label": "16. Việt → Anh (Hợp tác toàn cầu)", "label_en": "16. VI → EN (Global trust)", "query": "Đây không phải là lúc cho xung đột hay phân cực mà là thời điểm xây dựng lòng tin"},
+                    {"label": "17. Video Anh (An ninh DHS)", "label_en": "17. EN Video (TSA & DHS)", "query": "TSA officers confiscating more than 2,600 firearms nationwide"},
                 ])
             return examples
         if store.version.startswith("public-vn"):
             return [
-                {"label": "1. Đa kênh (Ảnh+Lời+Chữ)", "query": "cấp đổi giấy phép lái xe tại bưu điện"},
-                {"label": "2. Đồng nghĩa lời nói (Hybrid ASR)", "query": "chuyển phát bằng lái xe về tận gia đình cho người dân"},
-                {"label": "3. Chữ trên màn hình (OCR)", "query": "BƯU ĐIỆN TỈNH THANH HÓA ĐẨY MẠNH DỊCH VỤ"},
-                {"label": "4. Bản tin quốc tế VOA", "query": "Tân Thủ tướng Malaysia trong bản tin thời sự"},
-                {"label": "5. Chuỗi 2 cảnh nối tiếp (A → B)", "query": "người dân nộp hồ sơ tại quầy rồi nhân viên nhập dữ liệu máy tính"},
-                {"label": "6. Câu âm đổi mã số (Từ chối D1)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 999" trên bàn bếp'},
+                {"label": "1. Đa kênh (Ảnh + Lời + Chữ)", "label_en": "1. Multimodal (Visual + ASR + OCR)", "query": "cấp đổi giấy phép lái xe tại bưu điện"},
+                {"label": "2. Đồng nghĩa lời nói", "label_en": "2. Paraphrased speech", "query": "chuyển phát bằng lái xe về tận gia đình cho người dân"},
+                {"label": "3. Chữ trên màn hình (OCR)", "label_en": "3. On-screen text (OCR)", "query": "BƯU ĐIỆN TỈNH THANH HÓA ĐẨY MẠNH DỊCH VỤ"},
+                {"label": "4. Bản tin quốc tế", "label_en": "4. International news", "query": "Tân Thủ tướng Malaysia trong bản tin thời sự"},
+                {"label": "5. Chuỗi 2 cảnh (A → B)", "label_en": "5. Ordered sequence (A → B)", "query": "người dân nộp hồ sơ tại quầy rồi nhân viên nhập dữ liệu máy tính"},
+                {"label": "6. Sai mã số (Từ chối D1)", "label_en": "6. Wrong code (D1 reject)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 999" trên bàn bếp'},
             ]
         return [
-            {"label": "1. Hai hành động thuận", "query": "Mở sổ xanh trên bàn học rồi kẹp tờ giấy vàng vào sổ"},
-            {"label": "2. Đảo thứ tự (từ chối)", "query": "Kẹp tờ giấy vàng vào sổ trước khi mở sổ xanh trên bàn học"},
-            {"label": "3. Thẻ chữ ĐỀ SỐ 12", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 12"'},
-            {"label": "4. Đổi số 15 (từ chối)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 15"'},
-            {"label": "5. Lời nói ASR", "query": "Chiều nay học hình học"},
+            {"label": "1. Hai hành động thuận", "label_en": "1. Ordered actions (A → B)", "query": "Mở sổ xanh trên bàn học rồi kẹp tờ giấy vàng vào sổ"},
+            {"label": "2. Đảo thứ tự (Từ chối)", "label_en": "2. Reversed order (Reject)", "query": "Kẹp tờ giấy vàng vào sổ trước khi mở sổ xanh trên bàn học"},
+            {"label": "3. Thẻ chữ ĐỀ SỐ 12", "label_en": "3. Card code 12", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 12"'},
+            {"label": "4. Đổi số 15 (Từ chối)", "label_en": "4. Wrong code 15 (Reject)", "query": 'Tìm đoạn hiện thẻ "ĐỀ SỐ 15"'},
+            {"label": "5. Lời nói ASR", "label_en": "5. Spoken transcript", "query": "Chiều nay học hình học"},
         ]
 
     @api.post("/api/search", response_model=SearchResponse)

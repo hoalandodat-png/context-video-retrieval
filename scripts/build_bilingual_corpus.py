@@ -90,7 +90,7 @@ def prepare_english_videos(
 
     ffmpeg_exe = resolve_ffmpeg_binary("ffmpeg")
     headers = {
-        "User-Agent": "SIRAcademicThesisBot/1.0 (https://github.com/hoalandodat-png/scene-intelligence-retrieval) Python-urllib/3.12"
+        "User-Agent": "SIRAcademicThesisBot/1.0 (https://github.com/hoalandodat-png/context-video-retrieval) Python-urllib/3.12"
     }
 
     en_rows: list[dict[str, str]] = []
