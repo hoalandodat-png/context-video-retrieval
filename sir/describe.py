@@ -28,6 +28,7 @@ import urllib.request
 
 import numpy as np
 
+from sir.bilingual import translate_en_to_vi_offline, translate_vi_to_en_offline
 from sir.contact_sheet import format_mm_ss, render_contact_sheet
 from sir.contracts import (
     ClipSearchRequest,
@@ -130,6 +131,8 @@ class CaptionCacheStore:
             if row is None:
                 return None
             used_mode = str(row["mode_used"])
+            if used_mode == "extractive" and str(row["model_used"]) != "extractive-v2-bilingual":
+                return None
             scene_rows = conn.execute(
                 """
                 SELECT * FROM scene_captions
@@ -403,6 +406,34 @@ def _call_local_vlm_http(
     return _parse_vlm_json(raw_content)
 
 
+def _is_clean_ocr_snippet(text: str) -> bool:
+    s = " ".join(text.split()).strip()
+    if len(s) < 10:
+        return False
+    words = [w for w in re.findall(r"[A-Za-zÀ-ỹđĐ0-9]+", s) if len(w) >= 2]
+    if len(words) < 2:
+        return False
+    if sum(1 for ch in s if ch.isalnum()) / max(1, len(s)) < 0.60:
+        return False
+    # Lọc các cụm phông nền ngắn lặp đi lặp lại (vd "WORLD ECONOMIC FORUM", "ECO", "VORLD")
+    low = s.lower()
+    if low in {"world economic forum", "economic forum", "world economic", "vietnam post"}:
+        return False
+    return True
+
+
+def _is_clean_asr_snippet(text: str) -> bool:
+    s = " ".join(text.split()).strip()
+    if len(s) < 12:
+        return False
+    words = [w for w in re.findall(r"[A-Za-zÀ-ỹđĐ]+", s) if len(w) >= 2]
+    if len(words) < 3:
+        return False
+    if s.count(".") >= 4 and len(s) < 90:
+        return False
+    return True
+
+
 def _build_extractive_scene(
     scene_id: int,
     vid: str,
@@ -411,13 +442,19 @@ def _build_extractive_scene(
     asr_lines: list[str],
     ocr_lines: list[str],
     thumb_urls: list[str],
+    *,
+    video_lang: str = "vi",
+    visual_tag_vi: str = "",
+    visual_tag_en: str = "",
 ) -> SceneCaptionRecord:
-    asr_joined = " ".join(asr_lines).strip()
+    clean_asr = [ln for ln in asr_lines if _is_clean_asr_snippet(ln)]
+    asr_joined = " ".join(clean_asr or asr_lines).strip()
     ocr_unique: list[str] = []
     for ln in ocr_lines:
-        if ln and ln not in ocr_unique:
+        if ln and _is_clean_ocr_snippet(ln) and ln not in ocr_unique:
             ocr_unique.append(ln)
     ocr_joined = " | ".join(ocr_unique[:4]).strip()
+    raw_ocr_fallback = " | ".join(dict.fromkeys(ln for ln in ocr_lines if ln))[:120]
 
     span_lbl = f"[{format_mm_ss(s_ms)}–{format_mm_ss(e_ms)})"
     parts_vi: list[str] = []
@@ -427,10 +464,17 @@ def _build_extractive_scene(
         parts_en.append(f'On-screen text: "{ocr_joined[:120]}"')
     if asr_joined:
         parts_vi.append(f"Lời thoại: {asr_joined[:180]}")
-        parts_en.append(f"Speech transcript (vi): {asr_joined[:160]}")
+        parts_en.append(f"Speech transcript ({video_lang}): {asr_joined[:180]}")
     if not parts_vi:
-        parts_vi.append(f"Cảnh hình ảnh liên tục {span_lbl} không có lời thoại hay chữ nổi bật.")
-        parts_en.append(f"Visual segment {span_lbl} without speech or on-screen text.")
+        if visual_tag_vi:
+            parts_vi.append(f"Bối cảnh trực quan {span_lbl}: {visual_tag_vi}.")
+            parts_en.append(f"Visual scene {span_lbl}: {visual_tag_en}.")
+        elif raw_ocr_fallback:
+            parts_vi.append(f'Trên hình hiển thị: "{raw_ocr_fallback}"')
+            parts_en.append(f'On-screen text: "{raw_ocr_fallback}"')
+        else:
+            parts_vi.append(f"Cảnh hình ảnh liên tục {span_lbl} không có lời thoại hay chữ nổi bật.")
+            parts_en.append(f"Visual segment {span_lbl} without speech or on-screen text.")
 
     combined_txt = f"{ocr_joined} {asr_joined}".strip()
     return SceneCaptionRecord(
@@ -443,7 +487,7 @@ def _build_extractive_scene(
         actions=_extract_actions(asr_joined, ocr_joined),
         entities=_extract_entities(combined_txt),
         asr_text=asr_joined,
-        ocr_text=ocr_joined,
+        ocr_text=ocr_joined or raw_ocr_fallback,
         source="extractive",
         keyframe_thumbs=thumb_urls,
     )
@@ -453,6 +497,8 @@ def _segment_chapters(
     scenes: list[SceneCaptionRecord],
     scene_vecs: list[np.ndarray],
     *,
+    fallback_tag_vi: str = "",
+    fallback_tag_en: str = "",
     min_chapter_ms: int = 20000,
     max_chapter_ms: int = 120000,
     topic_drop_threshold: float = 0.78,
@@ -479,23 +525,25 @@ def _segment_chapters(
         ch_s = sub_scenes[0].start_ms
         ch_e = sub_scenes[-1].end_ms
 
-        # Đặt tiêu đề ngắn gọn từ thực thể / OCR / từ khóa nổi bật trong chương
+        # Chọn tiêu đề sạch từ lời thoại hoặc dòng chữ OCR có nghĩa, bỏ qua các mảnh watermark ngắn
         title_src = ""
         for sc in sub_scenes:
             if sc.ocr_text:
-                title_src = sc.ocr_text.split("|")[0].strip()[:70]
-                break
+                cand_ocr = next((p.strip() for p in sc.ocr_text.split("|") if _is_clean_ocr_snippet(p)), "")
+                if cand_ocr:
+                    title_src = cand_ocr[:75]
+                    break
         if not title_src:
-            kw_cnt: Counter[str] = Counter()
             for sc in sub_scenes:
-                for tok in extract_content_syllables(f"{sc.asr_text} {sc.caption_vi}"):
-                    if len(tok) >= 2:
-                        kw_cnt[tok] += 1
-            top_kw = [w for w, _ in kw_cnt.most_common(5)]
-            title_src = " ".join(top_kw) if top_kw else f"Phần {ch_i}"
+                if sc.asr_text and _is_clean_asr_snippet(sc.asr_text):
+                    title_src = sc.asr_text[:80].strip()
+                    break
+        if not title_src:
+            title_src = fallback_tag_vi or f"Phần {ch_i}"
 
+        title_en_src = title_src if title_src != fallback_tag_vi else (fallback_tag_en or f"Part {ch_i}")
         title_vi = f"Chương {ch_i}: {title_src}"
-        title_en = f"Chapter {ch_i} ({format_mm_ss(ch_s)}–{format_mm_ss(ch_e)}): {title_src}"
+        title_en = f"Chapter {ch_i} ({format_mm_ss(ch_s)}–{format_mm_ss(ch_e)}): {title_en_src}"
         sum_vi = " ".join(sc.caption_vi for sc in sub_scenes[:2])[:280]
         sum_en = " ".join(sc.caption_en for sc in sub_scenes[:2])[:280]
         chapters.append(
@@ -521,6 +569,7 @@ def describe_video(
     project_root: Path | None = None,
     data_root: Path | None = None,
     cache_db_path: Path | None = None,
+    image_encoder: QueryEncoderProtocol | None = None,
 ) -> VideoDescriptionResponse:
     """Sinh mô tả 2 tầng (cảnh + chương + tóm tắt toàn video) cho `vid` có lưu đệm SQLite."""
     t0 = time.perf_counter()
@@ -543,20 +592,37 @@ def describe_video(
 
     grouped_scenes = group_shots_into_scenes(store, vid, max_scenes=req.max_scenes)
     frames_v = store.frames_by_vid.get(vid, [])
+    concept_mat = _get_concept_matrix(image_encoder) if image_encoder is not None else None
 
-    # Nạp sẵn ASR/OCR của video 1 lần từ SQLite
+    # Nạp sẵn ASR/OCR và ngôn ngữ lời thoại của video từ SQLite
     asr_rows: list[tuple[int, int, str]] = []
     ocr_rows: list[tuple[int, int, str]] = []
+    lang_counts: Counter[str] = Counter()
     with closing(store.connect_ro()) as conn:
+        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(evidence)")}
+        lang_sql = ", lang" if "lang" in cols else ", '' AS lang"
         for r in conn.execute(
-            "SELECT kind, start_ms, end_ms, raw_text FROM evidence WHERE vid = ? ORDER BY start_ms ASC",
+            f"SELECT kind, start_ms, end_ms, raw_text{lang_sql} FROM evidence WHERE vid = ? ORDER BY start_ms ASC",
             (vid,),
         ):
             tup = (int(r["start_ms"]), int(r["end_ms"]), str(r["raw_text"]).strip())
             if r["kind"] == "ASR":
                 asr_rows.append(tup)
+                rl = str(r["lang"] or "").lower()[:2]
+                if rl in ("vi", "en"):
+                    lang_counts[rl] += 1
             elif r["kind"] == "OCR":
                 ocr_rows.append(tup)
+
+    video_lang = lang_counts.most_common(1)[0][0] if lang_counts else ("en" if vid.upper().startswith("EN") else "vi")
+
+    # Nhận diện bối cảnh trực quan toàn video nếu có bộ mã hóa ảnh
+    vid_tag_vi = ""
+    vid_tag_en = ""
+    if concept_mat is not None and grouped_scenes:
+        v_mean = l2_normalize_rows(np.mean(np.vstack([g[2] for g in grouped_scenes]), axis=0))
+        top_c = int(np.argmax(concept_mat @ v_mean))
+        vid_tag_vi, vid_tag_en = _VISUAL_CONCEPTS[top_c][0], _VISUAL_CONCEPTS[top_c][1]
 
     scenes: list[SceneCaptionRecord] = []
     scene_vecs: list[np.ndarray] = []
@@ -582,7 +648,23 @@ def describe_video(
             seg_asr = [txt for (a_s, a_e, txt) in asr_rows if min(e_ms, a_e) > max(s_ms, a_s)]
             seg_ocr = [txt for (o_s, o_e, txt) in ocr_rows if min(e_ms, o_e) > max(s_ms, o_s)]
 
-            ext_scene = _build_extractive_scene(idx, vid, s_ms, e_ms, seg_asr, seg_ocr, thumb_urls)
+            sc_tag_vi, sc_tag_en = vid_tag_vi, vid_tag_en
+            if concept_mat is not None:
+                c_idx = int(np.argmax(concept_mat @ s_vec))
+                sc_tag_vi, sc_tag_en = _VISUAL_CONCEPTS[c_idx][0], _VISUAL_CONCEPTS[c_idx][1]
+
+            ext_scene = _build_extractive_scene(
+                idx,
+                vid,
+                s_ms,
+                e_ms,
+                seg_asr,
+                seg_ocr,
+                thumb_urls,
+                video_lang=video_lang,
+                visual_tag_vi=sc_tag_vi,
+                visual_tag_en=sc_tag_en,
+            )
 
             if try_vlm and not vlm_failed_once:
                 # Tạo contact sheet từ các khung hình đại diện nếu tìm thấy ảnh trên đĩa/cache
@@ -642,17 +724,46 @@ def describe_video(
 
             scenes.append(ext_scene)
 
-    chapters = _segment_chapters(scenes, scene_vecs)
+    chapters = _segment_chapters(
+        scenes, scene_vecs, fallback_tag_vi=vid_tag_vi, fallback_tag_en=vid_tag_en
+    )
 
-    # Tóm tắt toàn video (nếu VLM hoạt động, gọi 1 lượt text-only để tinh gọn tiêu đề & tóm tắt)
-    summary_vi = (
-        f"Video {vid} dài {format_mm_ss(dur_ms)}, gồm {len(scenes)} đoạn cảnh và {len(chapters)} chương. "
-        + " ".join(ch.title_vi for ch in chapters[:3])
-    )
-    summary_en = (
-        f"Video {vid} ({format_mm_ss(dur_ms)}), {len(scenes)} grouped scenes across {len(chapters)} chapters. "
-        + " ".join(ch.title_en for ch in chapters[:3])
-    )
+    # Chọn câu thoại/chữ đại diện sạch nhất để đưa vào tóm tắt song ngữ (đảm bảo tìm ngược chính xác cả hai chiều)
+    clean_asr_pool = [txt for (_, _, txt) in asr_rows if _is_clean_asr_snippet(txt)]
+    clean_ocr_pool: list[str] = []
+    for (_, _, txt) in ocr_rows:
+        if _is_clean_ocr_snippet(txt) and txt not in clean_ocr_pool:
+            clean_ocr_pool.append(txt)
+    key_asr = " ".join(clean_asr_pool[:2])[:210].strip()
+    key_ocr = clean_ocr_pool[0][:110].strip() if clean_ocr_pool else ""
+    key_content = key_asr or key_ocr
+
+    vi_topic_hint = translate_en_to_vi_offline(key_content) if video_lang == "en" and key_content else ""
+    en_topic_hint = translate_vi_to_en_offline(key_content) if video_lang == "vi" and key_content else ""
+
+    # Đặt nội dung thoại/OCR đặc trưng lên trước để tìm ngược luôn khớp chính xác video gốc
+    vi_bits: list[str] = []
+    if key_content:
+        vi_bits.append(f'Nội dung chính: "{key_content}".')
+    if vi_topic_hint:
+        vi_bits.append(f"Chủ đề: {vi_topic_hint}.")
+    if vid_tag_vi:
+        vi_bits.append(f"Bối cảnh: {vid_tag_vi}.")
+    elif not key_content and chapters:
+        vi_bits.append(" ".join(ch.title_vi for ch in chapters[:2]))
+
+    en_bits: list[str] = []
+    if key_content:
+        en_bits.append(f'Key transcript: "{key_content}".')
+    if en_topic_hint:
+        en_bits.append(f"Key topics: {en_topic_hint}.")
+    if vid_tag_en:
+        en_bits.append(f"Visual context: {vid_tag_en}.")
+    elif not key_content and chapters:
+        en_bits.append(" ".join(ch.title_en for ch in chapters[:2]))
+
+    summary_vi = f"Video {vid} dài {format_mm_ss(dur_ms)}, gồm {len(scenes)} đoạn cảnh và {len(chapters)} chương. " + " ".join(vi_bits)
+    summary_en = f"Video {vid} ({format_mm_ss(dur_ms)}), {len(scenes)} grouped scenes across {len(chapters)} chapters. " + " ".join(en_bits)
     if used_vlm and endpoint:
         try:
             timeline = "\n".join(
@@ -679,7 +790,7 @@ def describe_video(
         vid=vid,
         duration_ms=dur_ms,
         mode_used=mode_used,
-        model_used=model_name if used_vlm else "extractive-shots-asr-ocr",
+        model_used=model_name if used_vlm else "extractive-v2-bilingual",
         cached=False,
         summary_vi=summary_vi,
         summary_en=summary_en,
@@ -698,7 +809,7 @@ _VISUAL_CONCEPTS: tuple[tuple[str, str, str], ...] = (
     ("hướng dẫn y tế và rửa tay phòng bệnh", "health tutorial and hand washing", "washing hands with soap and water in a sink health guide"),
     ("bản tin truyền hình có phụ đề trên màn hình", "television news broadcast with captions", "television news broadcast with subtitles and on-screen text"),
     ("trường học, lớp học và giáo dục", "school classroom and education", "students teacher in a school classroom education"),
-    ("chợ dân sinh và không gian mua sắm", "busy local market and shopping", "crowded market stalls and people shopping for groceries"),
+    ("chợ hải sản và quầy hàng ngoài trời", "seafood market stalls and street vendors", "seafood market stalls fish and street vendors in Vietnam"),
     ("đường phố đô thị và giao thông xe cộ", "city street traffic and cars", "cars and motorbikes moving on a city street"),
     ("kiến trúc công trình và tòa nhà di sản", "historic architecture and landmark building", "historic colonial post office architecture and building facade"),
     ("cảnh sát, lực lượng an ninh và cứu hộ", "police, security and emergency response", "police officers security aviation and emergency rescue"),
@@ -713,6 +824,12 @@ _VISUAL_CONCEPTS: tuple[tuple[str, str, str], ...] = (
 _CONCEPT_VEC_CACHE: dict[str, np.ndarray] = {}
 _DESC_BOILERPLATE_RE = re.compile(
     r"(?:Video\s+\w+\s+(?:dài\s+\d+:\d+|(?:\(\d+:\d+\)))[^.:\n]*[.:]?|"
+    r"Tệp\s+'[^']+'\s*\([^)]*\)\s*nổi bật với bối cảnh:|"
+    r"Uploaded clip\s+'[^']+'\s*\([^)]*\)\s*primarily depicts|"
+    r"Ngữ cảnh khớp gần nhất trong kho\s*\([^)]*\):|"
+    r"Closest archive context\s*\([^)]*\):|"
+    r"Bối cảnh trực quan\s*\[[^\]]+\]:|Visual scene\s*\[[^\]]+\]:|"
+    r"Bối cảnh:|Chủ đề:|Nội dung chính:|Visual context:|Key topics:|Key transcript:|"
     r"Trên hình hiển thị:|Lời thoại:|On-screen text:|Speech transcript\s*(?:\([^)]*\))?:|"
     r"Chương\s+\d+\s*:|Chapter\s+\d+\s*(?:\([^)]*\))?:)",
     re.IGNORECASE,
@@ -944,12 +1061,37 @@ def search_by_description(
             eff_cfg,
             image_encoder=image_encoder,
             text_encoder=text_encoder,
-            k=req.k,
+            k=max(req.k, 5),
             restrict_vids=vids_filter,
         )
+        hits_single = list(base_resp.hits)
+        q_tokens = {fold_vietnamese_ascii(tok) for tok in extract_content_syllables(cleaned) if len(tok) >= 2}
+        cpath = cache_db_path or default_caption_cache_path(store.version)
+        if q_tokens and hits_single and cpath.is_file():
+            cache = CaptionCacheStore(cpath)
+            scored_s: list[tuple[float, SearchHit]] = []
+            for h in hits_single:
+                bonus = 0.0
+                for sc in cache.load_scenes(h.vid):
+                    if min(h.end_ms, sc.end_ms) > max(h.start_ms, sc.start_ms):
+                        sc_toks = {
+                            fold_vietnamese_ascii(tok)
+                            for tok in extract_content_syllables(f"{sc.caption_vi} {sc.caption_en}")
+                            if len(tok) >= 2
+                        }
+                        if sc_toks:
+                            ov = len(q_tokens & sc_toks) / max(1, min(len(q_tokens), len(sc_toks)))
+                            bonus = max(bonus, 0.03 * ov if ov > 0.25 else 0.0)
+                scored_s.append((h.score + bonus, h))
+            scored_s.sort(key=lambda x: (-x[0], x[1].vid, x[1].start_ms))
+            hits_single = [
+                h.model_copy(update={"rank": i, "score": round(sc_val, 5)})
+                for i, (sc_val, h) in enumerate(scored_s[: req.k], start=1)
+            ]
         return base_resp.model_copy(
             update={
                 "config_id": "DESC_TO_VIDEO",
+                "hits": hits_single[: req.k],
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
         )

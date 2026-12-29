@@ -1745,12 +1745,14 @@ function renderUploadDescription(out, data) {
       <div style="margin-top:7px"><strong>${isEn ? 'Detected scenes:' : 'Bối cảnh nhận diện:'}</strong> ${tagsHtml}</div>
       ${kwHtml ? `<div style="margin-top:5px"><strong>${isEn ? 'Keywords:' : 'Từ khóa:'}</strong> ${kwHtml}</div>` : ''}
       <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="small" id="uploadDescToVidBtn">${isEn ? '→ Find videos matching this description' : '→ Tìm video khớp mô tả này'}</button>
+        <button type="button" class="small" id="uploadDescToVidViBtn">${isEn ? '→ Find video (VI desc)' : '→ Tìm video từ mô tả (VI)'}</button>
+        <button type="button" class="small" id="uploadDescToVidEnBtn">${isEn ? '→ Find video (EN desc)' : '→ Tìm video từ mô tả (EN)'}</button>
       </div>
     </div>
     ${notesHtml ? `<details class="chap-item" open><summary>${isEn ? 'Sampled frame breakdown' : 'Phân tích từng khung mẫu'}</summary>${notesHtml}</details>` : ''}
   `;
-  out.querySelector('#uploadDescToVidBtn').onclick = () => jumpDescriptionToVideo(lastGeneratedDescriptionText);
+  out.querySelector('#uploadDescToVidViBtn').onclick = () => jumpDescriptionToVideo(data.summary_vi || data.suggested_search_query);
+  out.querySelector('#uploadDescToVidEnBtn').onclick = () => jumpDescriptionToVideo(data.summary_en || data.suggested_search_query);
   if (data.matching_hits && data.matching_hits.length) {
     renderResponse({
       status: 'ok',
@@ -1824,10 +1826,7 @@ document.getElementById('describeForm').onsubmit = async (e) => {
     const sceneById = {};
     (data.scenes || []).forEach(sc => { sceneById[sc.scene_id] = sc; });
     const cacheTag = data.cached ? (isEn ? 'cached' : 'từ đệm') : `${data.elapsed_ms} ms`;
-    const firstSceneText = (data.scenes && data.scenes[0])
-      ? (data.scenes[0].asr_text || data.scenes[0].ocr_text || data.scenes[0].caption_vi)
-      : data.summary_vi;
-    lastGeneratedDescriptionText = firstSceneText || data.summary_vi;
+    lastGeneratedDescriptionText = isEn ? data.summary_en : data.summary_vi;
 
     out.innerHTML = `
       <div style="background:#fff;border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:9px">
@@ -1837,12 +1836,14 @@ document.getElementById('describeForm').onsubmit = async (e) => {
         <div><strong>Tóm tắt (VI):</strong> ${escapeText(data.summary_vi)}</div>
         <div style="color:var(--muted);margin-top:4px"><strong>Summary (EN):</strong> ${escapeText(data.summary_en)}</div>
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="small" id="descSummaryToVidBtn">${isEn ? '→ Find video from this description' : '→ Tìm video từ mô tả này'}</button>
+          <button type="button" class="small" id="descSummaryToVidViBtn">${isEn ? '→ Find video from VI summary' : '→ Tìm video từ mô tả (VI)'}</button>
+          <button type="button" class="small" id="descSummaryToVidEnBtn">${isEn ? '→ Find video from EN summary' : '→ Tìm video từ mô tả (EN)'}</button>
         </div>
       </div>
       <div id="descChaptersList"></div>
     `;
-    out.querySelector('#descSummaryToVidBtn').onclick = () => jumpDescriptionToVideo(lastGeneratedDescriptionText);
+    out.querySelector('#descSummaryToVidViBtn').onclick = () => jumpDescriptionToVideo(data.summary_vi);
+    out.querySelector('#descSummaryToVidEnBtn').onclick = () => jumpDescriptionToVideo(data.summary_en);
 
     const chBox = out.querySelector('#descChaptersList');
     (data.chapters || []).forEach((ch, idx) => {

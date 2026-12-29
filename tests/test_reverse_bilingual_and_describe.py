@@ -15,10 +15,12 @@ from sir import describe as describe_mod
 from sir.api import create_app
 from sir.bilingual import (
     detect_query_language,
+    expand_english_fts_variants,
     extract_english_spoken_numbers,
     is_english_token,
     parse_english_ordered_clauses,
     translate_en_to_vi_offline,
+    translate_vi_to_en_offline,
 )
 from sir.contracts import DescribeVideoRequest, ExperimentConfig
 from sir.diacritics import _editable_words
@@ -588,3 +590,59 @@ def test_unaccented_vietnamese_ten_guard_and_repeated_number_order_dp(tmp_path: 
         assert hit.end_ms <= 14_000
     finally:
         store.close()
+
+
+def test_symmetric_vi_to_en_bridge_and_clean_bilingual_video_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
+    monkeypatch.setattr("sir.api._safe_bg_thumbs", lambda _: None)
+
+    assert "uber" in translate_vi_to_en_offline("ứng dụng đi chung xe giảm kẹt xe")
+    assert "globalization" in translate_vi_to_en_offline("toàn cầu hóa theo cách tiếp cận mới")
+    assert "built" in expand_english_fts_variants("building a school with the community")
+
+    # Kiểm tra describe_video lọc bỏ mảnh OCR phông nền ngắn ("ECO") và sinh tóm tắt song ngữ sạch cho video tiếng Anh
+    enc = DeterministicBagEncoder(dim=64)
+    frames = [FrameRecord("EN99", s * 1000, f"EN99_{s:04d}.jpg") for s in range(20)]
+    vecs = enc.encode_texts(["conference stage presentation"] * 20)
+    evidences = [
+        RawEvidenceRecord("EN99", "OCR", 0, 4_000, "ECO", conf=0.8),
+        RawEvidenceRecord("EN99", "OCR", 6_000, 10_000, "WORLD ECONOMIC FORUM", conf=0.9),
+        RawEvidenceRecord(
+            "EN99", "ASR", 2_000, 12_000,
+            "This is a time to build trust and drive global collaboration across nations.",
+            lang="en",
+        ),
+    ]
+    idx_dir = build_index_atomic(
+        tmp_path / "index" / "bilingual-desc-test",
+        version="bilingual-desc-test",
+        split="dev",
+        encoder_id=enc.encoder_id,
+        videos=[VideoRecord("EN99", "playback/EN99.mp4", 20_000, "SG_EN_1", "dev", "CC BY", "s1")],
+        frames=frames,
+        frame_vectors=vecs,
+        evidences=evidences,
+        shots=[ShotRecord("EN99", 0, 20_000)],
+        text_encoder_id=enc.model_id,
+        asr_text_vectors=enc.encode_texts([evidences[2].raw_text]),
+    )
+    app = create_app(
+        index_dir=idx_dir, data_root=tmp_path / "data", project_root=ROOT, image_encoder=enc, text_encoder=enc
+    )
+    try:
+        client = TestClient(app)
+        r = client.post("/api/describe/EN99", json={"mode": "extractive"})
+        assert r.status_code == 200
+        d = r.json()
+        assert "ECO" not in d["summary_vi"]
+        assert "Speech transcript (en):" in d["scenes"][0]["caption_en"]
+        assert "lòng tin" in d["summary_vi"] or "hợp tác toàn cầu" in d["summary_vi"]
+
+        # Tìm ngược từ cả summary_vi lẫn summary_en đều trả về EN99
+        r_vi = client.post("/api/search/by-description", json={"description": d["summary_vi"], "k": 3})
+        r_en = client.post("/api/search/by-description", json={"description": d["summary_en"], "k": 3})
+        assert r_vi.status_code == 200 and r_vi.json()["hits"][0]["vid"] == "EN99"
+        assert r_en.status_code == 200 and r_en.json()["hits"][0]["vid"] == "EN99"
+    finally:
+        if app.state.runtime.store is not None:
+            app.state.runtime.store.close()

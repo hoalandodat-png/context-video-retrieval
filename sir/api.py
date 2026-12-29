@@ -702,6 +702,7 @@ def create_app(
                 effective_req,
                 project_root=project_root,
                 data_root=runtime.data_root,
+                image_encoder=runtime.image_encoder,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

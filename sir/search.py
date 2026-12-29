@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
+import re
 import sqlite3
 import statistics
 import time
@@ -37,7 +38,12 @@ from sir.contracts import (
     SimilarFrameHit,
     StageTimings,
 )
-from sir.bilingual import detect_query_language, translate_en_to_vi_offline
+from sir.bilingual import (
+    detect_query_language,
+    expand_english_fts_variants,
+    translate_en_to_vi_offline,
+    translate_vi_to_en_offline,
+)
 from sir.diacritics import restore_clauses
 from sir.encoders import (
     QueryEncoderProtocol,
@@ -145,6 +151,19 @@ class _RawHitCandidate:
     evidences: list[EvidenceItem]
     votes: list[ChannelVote] = field(default_factory=list)
     features: np.ndarray | None = None
+
+
+def _is_noisy_asr_for_sem(text: str) -> bool:
+    """Loại các mảnh ASR 1 từ vô nghĩa (vd 'ha.') hoặc lặp dấu chấm của Whisper khỏi nhánh ngữ nghĩa."""
+    s = " ".join(text.split()).strip()
+    if len(s) < 6:
+        return True
+    words = [w for w in re.findall(r"[A-Za-zÀ-ỹđĐ]+", s) if len(w) >= 2]
+    if len(words) < 2:
+        return True
+    if s.count(".") >= 4 and len(s) < 90:
+        return True
+    return False
 
 
 def _cand_passes_channel_floor(cand: WindowCandidate, cfg: ExperimentConfig) -> bool:
@@ -477,17 +496,18 @@ def _score_clause_windows(
 
     # Kênh lời nói (ASR) và chữ trên hình (OCR) qua FTS5 + vùng đệm ±4s
     t_fts0 = time.perf_counter()
-    fts_variants: list[tuple[str, str, set[str], set[str], set[str]]] = []
+    fts_variants: list[tuple[str, str, set[str], set[str], set[str], bool]] = []
     primary_fts = build_fts5_or_query(clause)
     if primary_fts:
-        fts_variants.append((clause, primary_fts, content_set, bigrams, query_terms))
+        fts_variants.append((clause, primary_fts, content_set, bigrams, query_terms, False))
     if fts_clause_alt and fts_clause_alt.strip() and fts_clause_alt.strip() != clause.strip():
         alt_fts = build_fts5_or_query(fts_clause_alt)
         if alt_fts:
             alt_ascii = [fold_vietnamese_ascii(t) for t in extract_content_syllables(fts_clause_alt)]
             alt_cs = set(alt_ascii)
             alt_bg = {f"{a}_{b}" for a, b in zip(alt_ascii, alt_ascii[1:])}
-            fts_variants.append((fts_clause_alt, alt_fts, alt_cs, alt_bg, alt_cs | alt_bg))
+            # Dùng unigram cho mẫu số độ phủ để không phạt từ khóa dịch rời nhau
+            fts_variants.append((fts_clause_alt, alt_fts, alt_cs, alt_bg, alt_cs, True))
 
     if fts_variants and (cfg.enable_asr or cfg.enable_ocr):
         conn = store.connect_ro()
@@ -500,9 +520,9 @@ def _score_clause_windows(
 
                 if alpha_ch <= 0:
                     continue
-                win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float, set[str], set[str]]] = {}
+                win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float, set[str], set[str], bool]] = {}
                 adaptive = cfg.adaptive_query_weights
-                for var_clause, var_expr, var_cs, var_bg, var_qt in fts_variants:
+                for var_clause, var_expr, var_cs, var_bg, var_qt, is_alt_var in fts_variants:
                     rows = conn.execute(
                         """
                         SELECT e.id, e.vid, e.start_ms, e.end_ms, e.raw_text, e.tokens_ascii,
@@ -563,12 +583,12 @@ def _score_clause_windows(
                             prev = win_best.get(w.win_id)
                             if prev is None or eff_score > prev[0]:
                                 win_best[w.win_id] = (
-                                    eff_score, match, not core_overlap, lex_cov, support, var_cs, var_bg
+                                    eff_score, match, not core_overlap, lex_cov, support, var_cs, var_bg, is_alt_var
                                 )
 
                 ranked_wins = sorted(win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
                 peak_eff = ranked_wins[0][1][0] if ranked_wins else 1.0
-                for rank_idx, (win_id, (eff_score, match, in_halo, lex_cov, support, var_cs, var_bg)) in enumerate(
+                for rank_idx, (win_id, (eff_score, match, in_halo, lex_cov, support, var_cs, var_bg, is_alt_var)) in enumerate(
                     ranked_wins[: cfg.top_windows_per_channel], start=1
                 ):
                     w = win_lookup[win_id]
@@ -598,11 +618,12 @@ def _score_clause_windows(
                         anchor_in_win = (w.start_ms <= midpoint < w.end_ms) or (
                             match.is_chain and support >= 0.5
                         )
-                        if (
-                            adaptive and lex_cov >= 0.5 and len(var_cs & match.tokens) >= 3
-                            and var_bg & match.tokens and anchor_in_win
-                            and weight > cand.anchor_strength
-                        ):
+                        anchor_ok = (
+                            (len(var_cs & match.tokens) >= 2 and lex_cov >= 0.5)
+                            if is_alt_var
+                            else (lex_cov >= 0.5 and len(var_cs & match.tokens) >= 3 and bool(var_bg & match.tokens))
+                        )
+                        if adaptive and anchor_ok and anchor_in_win and weight > cand.anchor_strength:
                             cand.text_anchor = ev
                             cand.multi_card_ocr = bool(kind == "OCR" and match.is_chain)
                             cand.anchor_strength = weight
@@ -665,6 +686,8 @@ def _score_clause_windows(
                 sim_val = id_to_sim[int(row["id"])]
                 if sim_val <= 0.05:
                     continue
+                if is_multilingual_sem and _is_noisy_asr_for_sem(str(row["raw_text"])):
+                    continue
                 ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
                 cov_norm = max(1, int(row["window_coverage"]))
                 rel_sim = sim_val
@@ -692,14 +715,21 @@ def _score_clause_windows(
                     eff = adj_sim * (1.0 if core_overlap else cfg.halo_weight)
                     prev = sem_win_best.get(w.win_id)
                     if prev is None or eff > prev[0]:
-                        sem_win_best[w.win_id] = (eff, rel_sim, row, not core_overlap, is_cross_lingual)
+                        sem_win_best[w.win_id] = (eff, rel_sim, sim_val, row, not core_overlap, is_cross_lingual)
 
             ranked_sem = sorted(sem_win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
-            for rank_idx, (win_id, (eff, rel_sim, row, in_halo, is_cross_lingual)) in enumerate(
+            for rank_idx, (win_id, (eff, rel_sim, raw_cos, row, in_halo, is_cross_lingual)) in enumerate(
                 ranked_sem[: cfg.top_windows_per_channel], start=1
             ):
                 w = win_lookup[win_id]
-                if is_cross_lingual and cfg.adaptive_query_weights and not in_halo and rel_sim >= 0.75:
+                strong_xling = (
+                    is_cross_lingual
+                    and cfg.adaptive_query_weights
+                    and not in_halo
+                    and rel_sim >= 0.75
+                    and sem_span >= 0.035
+                )
+                if strong_xling:
                     # Bù nhánh từ vựng FTS5 không thể khớp bề mặt khi truy vấn và lời thoại khác ngôn ngữ
                     weight = max(cfg.alpha_asr_sem, alpha_asr * 2.5) * (rel_sim * rel_sim)
                 else:
@@ -1298,6 +1328,8 @@ def search_index(
         enc_clause = semantic_query_text(semantic_cl) if cfg.adaptive_query_weights else semantic_cl
         txt_enc_clause = enc_clause
         if query_lang in ("en", "mixed"):
+            if query_lang == "en" and has_english_videos:
+                fts_clause = expand_english_fts_variants(cl)
             vi_bridge = translate_en_to_vi_offline(cl)
             if vi_bridge:
                 if query_lang == "en":
@@ -1311,6 +1343,11 @@ def search_index(
                         txt_enc_clause = vi_bridge
                 else:
                     fts_clause = f"{cl} {vi_bridge}"
+        if query_lang in ("vi", "mixed") and has_english_videos and fts_clause_alt is None:
+            en_bridge = translate_vi_to_en_offline(semantic_cl)
+            if en_bridge:
+                codes = " ".join(extract_number_or_code_tokens(cl))
+                fts_clause_alt = f"{en_bridge} {codes}".strip()
         cmap, fmap, w_used = _score_clause_windows(
             store,
             fts_clause,

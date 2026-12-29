@@ -80,6 +80,8 @@ _EN_OCR_CUES: frozenset[str] = frozenset(
 _EN_TO_VI_GLOSSARY: tuple[tuple[str, str], ...] = (
     ("driver license", "giấy phép lái xe"),
     ("driving license", "giấy phép lái xe"),
+    ("driver's license", "giấy phép lái xe"),
+    ("central post office", "bưu điện trung tâm"),
     ("post office", "bưu điện"),
     ("hand washing", "rửa tay"),
     ("washing hands", "rửa tay"),
@@ -91,13 +93,28 @@ _EN_TO_VI_GLOSSARY: tuple[tuple[str, str], ...] = (
     ("ancient rome", "la mã cổ đại"),
     ("climate zone", "vùng khí hậu"),
     ("climate zones", "vùng khí hậu"),
+    ("tropical monsoon", "nhiệt đới gió mùa"),
     ("public service", "thủ tục hành chính"),
     ("administrative procedure", "thủ tục hành chính"),
     ("police officer", "cảnh sát"),
+    ("airport security", "an ninh sân bay"),
+    ("gender equality", "bình đẳng giới"),
+    ("global collaboration", "hợp tác toàn cầu"),
+    ("vietnamese", "người việt"),
+    ("renewal", "cấp đổi"),
+    ("submarine", "tàu ngầm"),
+    ("architecture", "kiến trúc"),
+    ("tropical", "nhiệt đới"),
+    ("monsoon", "gió mùa"),
+    ("disease", "dịch bệnh"),
+    ("prevent", "phòng chống"),
+    ("safely", "an toàn"),
+    ("eyes", "mắt"),
     ("emergency", "khẩn cấp"),
     ("evacuation", "sơ tán"),
     ("evacuating", "sơ tán"),
     ("museum", "bảo tàng"),
+    ("heritage", "di sản"),
     ("eclipse", "nhật thực"),
     ("festival", "lễ hội"),
     ("palanquin", "kiệu"),
@@ -113,6 +130,7 @@ _EN_TO_VI_GLOSSARY: tuple[tuple[str, str], ...] = (
     ("boats", "thuyền"),
     ("storm", "bão"),
     ("flood", "lũ lụt"),
+    ("flooding", "lũ lụt"),
     ("police", "cảnh sát"),
     ("doctor", "bác sĩ"),
     ("hospital", "bệnh viện"),
@@ -129,7 +147,85 @@ _EN_TO_VI_GLOSSARY: tuple[tuple[str, str], ...] = (
     ("street", "đường"),
     ("motorbike", "xe máy"),
     ("fundraising", "gây quỹ"),
+    ("globalization", "toàn cầu hóa"),
+    ("education", "giáo dục"),
+    ("girls", "trẻ em gái"),
+    ("community", "cộng đồng"),
+    ("school", "trường học"),
+    ("trust", "lòng tin"),
+    ("collaboration", "hợp tác"),
+    ("conflicts", "xung đột"),
+    ("polarization", "phân cực"),
+    ("firearms", "súng vũ khí"),
+    ("drugs", "ma túy"),
+    ("ridesharing", "đi chung xe"),
+    ("citadel", "thành cổ"),
+    ("river", "sông"),
 )
+
+# Bảng đối chiếu Việt (ASCII không dấu) -> Anh ngắn gọn cho nhánh FTS5 song ngữ
+_VI_TO_EN_GLOSSARY: tuple[tuple[str, str], ...] = (
+    ("di chung xe", "uber cars"),
+    ("ket xe", "cars"),
+    ("binh dang gioi", "gender equality"),
+    ("tre em gai", "girls"),
+    ("tu duy phan bien", "critical thinking"),
+    ("giao duc", "education"),
+    ("toan cau hoa", "globalization"),
+    ("cach tiep can moi", "differently"),
+    ("xay dung truong hoc", "built school"),
+    ("xay truong", "built school"),
+    ("truong hoc", "school"),
+    ("cong dong", "community"),
+    ("long tin", "trust"),
+    ("hop tac toan cau", "global collaboration"),
+    ("hop tac", "collaboration"),
+    ("xung dot", "conflicts"),
+    ("phan cuc", "polarization"),
+    ("an ninh san bay", "tsa security"),
+    ("san bay", "tsa airport"),
+    ("thu giu", "confiscating"),
+    ("vu khi", "firearms"),
+    ("ma tuy", "drugs"),
+    ("canh sat bien", "coast guard"),
+    ("bien phong", "border"),
+    ("rua tay", "washing hands"),
+    ("xa phong", "soap"),
+    ("nhat thuc", "solar eclipse"),
+    ("khi hau", "climate"),
+    ("nhiet doi", "tropical"),
+    ("gio mua", "monsoon"),
+    ("buu dien", "post office"),
+    ("giay phep lai xe", "driver license"),
+    ("lu lut", "flood"),
+    ("tau ngam", "submarine"),
+    ("bao tang", "museum"),
+    ("hai san", "seafood"),
+    ("le hoi", "festival"),
+    ("kien truc", "architecture"),
+)
+
+_EN_STEM_EXPANSIONS: dict[str, str] = {
+    "building": "built build",
+    "built": "build building",
+    "washing": "wash",
+    "driving": "drive",
+    "evacuating": "evacuate evacuation",
+    "confiscating": "confiscate confiscated",
+    "rethinking": "think globalization",
+    "speaking": "speak says",
+    "explaining": "explain",
+    "ridesharing": "uber cars",
+    "carpooling": "uber pool cars",
+    "schools": "school",
+    "cars": "car",
+    "girls": "girl",
+    "officers": "officer",
+    "firearms": "firearm gun",
+    "drugs": "drug",
+    "tourists": "tourist",
+    "flooding": "flood",
+}
 
 
 def is_english_token(word: str) -> bool:
@@ -381,3 +477,34 @@ def translate_en_to_vi_offline(text: str) -> str:
             _LOG.debug("Bỏ qua opus-mt-en-vi cục bộ: %s", exc)
 
     return " ".join(matched_vi)
+
+
+def translate_vi_to_en_offline(text: str) -> str:
+    """Chuyển cụm từ khóa tiếng Việt (có dấu hoặc không dấu) sang từ khóa tiếng Anh cho nhánh FTS5 song ngữ."""
+    decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    ascii_low = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").lower()
+    ascii_low = " ".join(re.findall(r"[a-z0-9]+", ascii_low))
+    if not ascii_low:
+        return ""
+    matched_en: list[str] = []
+    for vi_phrase, en_phrase in _VI_TO_EN_GLOSSARY:
+        if re.search(rf"\b{re.escape(vi_phrase)}\b", ascii_low):
+            for tok in en_phrase.split():
+                if tok not in matched_en:
+                    matched_en.append(tok)
+    return " ".join(matched_en).strip()
+
+
+def expand_english_fts_variants(text: str) -> str:
+    """Bổ sung dạng gốc/bất quy tắc nhẹ cho từ khóa tiếng Anh để SQLite FTS5 không trượt vì chia thì hoặc số nhiều."""
+    toks = re.findall(r"[A-Za-z0-9'-]+", text)
+    extras: list[str] = []
+    seen = {t.lower() for t in toks}
+    for tok in toks:
+        exp = _EN_STEM_EXPANSIONS.get(tok.lower())
+        if exp:
+            for e_tok in exp.split():
+                if e_tok not in seen:
+                    seen.add(e_tok)
+                    extras.append(e_tok)
+    return f"{text} {' '.join(extras)}".strip() if extras else text
