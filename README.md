@@ -21,7 +21,7 @@ The Vietnamese benchmark index (`index/ext-vn-24`) spans 24 Wikimedia Commons vi
 
 `R@1` requires matching the target video with `tIoU >= 0.5` (or `0.7`) over positive queries. New annotations on `EXT13–EXT24` were drafted with 1 fps frames and ASR/OCR transcripts and have not yet gone through independent blind relabeling. Full 10-configuration tables, error notes, and 24-fold `LOVO-CV` results are in [`docs/Bao-cao-Thu-nghiem-Ext-VN-24.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md), [`benchmarks/ext_vn24/`](benchmarks/ext_vn24/), and [`docs/Nguon-video-Ext-VN-24.md`](docs/Nguon-video-Ext-VN-24.md).
 
-![Web search interface and 10-configuration ablation table](assets/ui_ablation.png)
+![Web search interface and 10-configuration ablation table](assets/ui_benchmark.png)
 
 ## 10-Configuration Ablation on `Ext-VN-12` (12 videos, 36 queries)
 
@@ -62,9 +62,9 @@ Recording manifests (`data/dev.csv`, `data/test.csv`), the browser labeler (`pyt
 
 ### External Google Drive media cache (`sir.drive_media`)
 
-Video files and frame thumbnails are kept outside Git and mapped by file ID and SHA-256 in [`configs/drive_media.json`](configs/drive_media.json). On playback or `scripts/sync_drive_media.py --prefetch`, files cache locally under `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache` (overridable via `SIR_MEDIA_CACHE_DIR`) and stream through FastAPI with `HTTP 206 Partial Content`.
+Video files and frame thumbnails are kept outside Git and mapped by file ID and SHA-256 in [`configs/drive_media.json`](configs/drive_media.json). On playback or `scripts/sync_drive_media.py --prefetch`, files cache locally under `%LOCALAPPDATA%\ContextVideoRetrieval\media_cache` (overridable via `SIR_MEDIA_CACHE_DIR`) and stream through FastAPI with `HTTP 206 Partial Content`.
 
-![HTTP 206 video playback from external Drive cache and per-channel RRF breakdown](assets/ui_playback.png)
+![HTTP 206 video playback from external Drive cache and per-channel RRF breakdown](assets/ui_search_playback.png)
 
 ## Known Limitations
 

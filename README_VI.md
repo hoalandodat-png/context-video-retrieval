@@ -21,7 +21,7 @@ Chỉ mục tiếng Việt (`index/ext-vn-24`) gồm 24 video từ Wikimedia Com
 
 `R@1` tính trên câu có đáp án với `tIoU >= 0,5` (hoặc `0,7`). Các nhãn mới của `EXT13–EXT24` được soạn có tham chiếu khung hình 1 fps và dữ liệu ASR/OCR, chưa qua gán lại độc lập. Xem chi tiết 10 cấu hình, phân tích ca trượt và kiểm định chéo 24-fold `LOVO-CV` tại [`docs/Bao-cao-Thu-nghiem-Ext-VN-24.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md), [`benchmarks/ext_vn24/`](benchmarks/ext_vn24/) và [`docs/Nguon-video-Ext-VN-24.md`](docs/Nguon-video-Ext-VN-24.md).
 
-![Giao diện tìm kiếm và bảng chấm đối sánh 10 cấu hình A1-D1](assets/ui_ablation.png)
+![Giao diện tìm kiếm và bảng chấm đối sánh 10 cấu hình A1-D1](assets/ui_benchmark.png)
 
 ## Đối sánh 10 cấu hình trên `Ext-VN-12` (12 video, 36 truy vấn)
 
@@ -58,9 +58,9 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
    - Tìm ngược bằng ảnh ngoài hoặc ảnh+chữ (`POST /api/search/by-image`), căn chỉnh chuỗi khung hình cho clip ngắn (`POST /api/search/by-clip`) và trích hồ sơ bằng chứng ngược cho bất kỳ đoạn video nào (`POST /api/explain-segment`).
    - **Video → Mô tả & ngược lại (`Mô tả → Video`):** Sinh mô tả 2 tầng cho video trong kho (`POST /api/describe/{vid}`) hoặc phân tích trực tiếp tệp video tải lên từ máy (`POST /api/describe/upload`) ở chế độ trích rút `0 VRAM` hoặc VLM cục bộ, đồng thời tìm ngược từ đoạn mô tả tự do nhiều câu ra video khớp (`POST /api/search/by-description`).
 4. **Kho video trên Google Drive (`sir.drive_media`):**
-   - Tệp [`configs/drive_media.json`](configs/drive_media.json) lưu mã tệp và `SHA-256` cho video cùng gói ảnh thu nhỏ. Ứng dụng lưu bộ đệm ngoài thư mục dự án (`%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
+   - Tệp [`configs/drive_media.json`](configs/drive_media.json) lưu mã tệp và `SHA-256` cho video cùng gói ảnh thu nhỏ. Ứng dụng lưu bộ đệm ngoài thư mục dự án (`%LOCALAPPDATA%\ContextVideoRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
 
-![Phát video qua HTTP 206 từ bộ đệm Google Drive và bảng điểm thành phần RRF](assets/ui_playback.png)
+![Phát video qua HTTP 206 từ bộ đệm Google Drive và bảng điểm thành phần RRF](assets/ui_search_playback.png)
 
 ## Các giới hạn hiện tại
 

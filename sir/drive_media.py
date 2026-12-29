@@ -4,7 +4,7 @@ Mục tiêu thiết kế:
 - Tách tệp phương tiện (`.mp4`, `.zip` ảnh thu nhỏ) ra một thư mục Google Drive riêng
   khai báo tại `configs/drive_media.json` để giữ thư mục mã nguồn gọn.
 - Mỗi khi chạy dự án (`uvicorn sir.api:app`, `sir.labeler`, `scripts/sync_drive_media.py`), hệ thống tự động
-  kiểm tra bộ đệm bên ngoài dự án (`%LOCALAPPDATA%\\SceneIntelligenceRetrieval\\media_cache` hoặc biến môi trường
+  kiểm tra bộ đệm bên ngoài dự án (`%LOCALAPPDATA%\\ContextVideoRetrieval\\media_cache` hoặc biến môi trường
   `SIR_MEDIA_CACHE_DIR`), tự tải theo yêu cầu (on-demand) từ Google Drive, kiểm chứng mã băm `SHA-256`
   và ghi nguyên tử (`.part` -> `.mp4`) trước khi phát luồng `HTTP 206 Partial Content`.
 """
@@ -76,8 +76,16 @@ def get_external_media_cache_dir() -> Path:
         return Path(override).expanduser().resolve()
     local_app = os.environ.get("LOCALAPPDATA", "").strip()
     if local_app:
-        return (Path(local_app) / "SceneIntelligenceRetrieval" / "media_cache").resolve()
-    return (Path.home() / ".cache" / "SceneIntelligenceRetrieval" / "media_cache").resolve()
+        primary = (Path(local_app) / "ContextVideoRetrieval" / "media_cache").resolve()
+        legacy = (Path(local_app) / "SceneIntelligenceRetrieval" / "media_cache").resolve()
+        if not primary.exists() and legacy.exists():
+            return legacy
+        return primary
+    primary = (Path.home() / ".cache" / "ContextVideoRetrieval" / "media_cache").resolve()
+    legacy = (Path.home() / ".cache" / "SceneIntelligenceRetrieval" / "media_cache").resolve()
+    if not primary.exists() and legacy.exists():
+        return legacy
+    return primary
 
 
 @dataclass(frozen=True)
@@ -189,7 +197,7 @@ def _download_via_https(file_id: str, part_path: Path, timeout: int = 180) -> bo
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     headers = {
-        "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) SceneIntelligenceRetrieval/{__version__}"
+        "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) ContextVideoRetrieval/{__version__}"
     }
     urls = [
         f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",

@@ -10,7 +10,7 @@ cd "F:\ĐỒ ÁN TỐT NGHIỆP"
 
 Kho mã có sẵn chỉ mục `index/bilingual-vi-en` (30 video: 24 tiếng Việt + 6 tiếng Anh), `index/ext-vn-24`, `index/ext-vn-12` và `index/public-vn-v1`. Tìm kiếm và chấm điểm chỉ cần chỉ mục và trọng số mô hình. Để phát video và hiện ảnh thu nhỏ, ứng dụng tìm trong bộ đệm ngoài dự án. Xem [nguồn kho song ngữ 30 video](Nguon-video-Bilingual-VI-EN.md) và [nguồn 24 video tiếng Việt](Nguon-video-Ext-VN-24.md).
 
-[SIR-DATN-Videos](https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc) chứa đủ 30 tệp video (`EXT01.mp4`–`EXT24.mp4`, `EN01.mp4`–`EN06.mp4`) và gói `ext_vn24_thumbs.zip` với 2.971 ảnh 1 fps. [Cấu hình Drive](../configs/drive_media.json) lưu mã tệp, kích thước và SHA-256. Bộ đệm mặc định nằm ở `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`. Có thể đổi vị trí bằng biến môi trường `SIR_MEDIA_CACHE_DIR`.
+[SIR-DATN-Videos](https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc) chứa đủ 30 tệp video (`EXT01.mp4`–`EXT24.mp4`, `EN01.mp4`–`EN06.mp4`) và gói `ext_vn24_thumbs.zip` với 2.971 ảnh 1 fps. [Cấu hình Drive](../configs/drive_media.json) lưu mã tệp, kích thước và SHA-256. Bộ đệm mặc định nằm ở `%LOCALAPPDATA%\ContextVideoRetrieval\media_cache`. Có thể đổi vị trí bằng biến môi trường `SIR_MEDIA_CACHE_DIR`.
 
 Lệnh `--status` đọc cấu hình và đếm tệp trên máy. Lệnh `--prefetch` cần quyền đọc để tải tệp còn thiếu và không dùng phiên đăng nhập Chrome. Nếu chỉ có quyền qua trình duyệt, mở thư mục bằng tài khoản được cấp quyền, đặt 30 tệp MP4 vào `playback\` và tệp ZIP vào `archives\` trong bộ đệm. Khi chạy `--prefetch`, ứng dụng kiểm tra SHA-256 của ZIP, giải nén vào `thumbs\` rồi xóa bản ZIP trong `archives\`.
 

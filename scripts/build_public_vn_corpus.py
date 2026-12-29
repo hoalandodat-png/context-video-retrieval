@@ -1,6 +1,6 @@
 """Tải bộ video tiếng Việt thực tế có giấy phép mở (CC0 / CC BY 3.0 / CC BY 4.0 / Public Domain)
 từ Wikimedia Commons (`EXT01–EXT24`), chuẩn hóa MP4 phát lại CFR (`-g 30 +faststart`) vào bộ đệm
-ngoài dự án (`SIR_MEDIA_CACHE_DIR` hoặc `%LOCALAPPDATA%\\SceneIntelligenceRetrieval\\media_cache`)
+ngoài dự án (`SIR_MEDIA_CACHE_DIR` hoặc `%LOCALAPPDATA%\\ContextVideoRetrieval\\media_cache`)
 và xuất danh mục CSV:
 - `data/public_vn.csv` (4 video `EXT01–EXT04` cho `index/public-vn-v1`),
 - `data/ext_vn12.csv`  (12 video `EXT01–EXT12` cho `index/ext-vn-12`),
