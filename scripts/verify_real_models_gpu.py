@@ -61,7 +61,7 @@ def main() -> None:
         tmp_dir = Path(tmp)
         card_jpg = _draw_vietnamese_card(tmp_dir / "V01_0012.jpg", "LỊCH ÔN TẬP 12")
 
-        # 1. Kiểm chứng SigLIP 2 Base trên RTX 2070
+        # Kiểm chứng SigLIP 2 Base trên RTX 2070
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -88,7 +88,7 @@ def main() -> None:
         gc.collect()
         torch.cuda.empty_cache()
 
-        # 2. Kiểm chứng Silero-VAD + Whisper-small 244M trên RTX 2070
+        # Kiểm chứng Silero-VAD + Whisper-small 244M trên RTX 2070
         # (nếu chưa cấu hình HF_TOKEN cho gated repo vinai/PhoWhisper-small thì đo kiến trúc tương đương openai/whisper-small MIT)
         torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -111,7 +111,7 @@ def main() -> None:
         gc.collect()
         torch.cuda.empty_cache()
 
-        # 3. Kiểm chứng nhánh Hybrid Semantic ASR (V14: "Chi phí đã được thanh toán." vs câu hỏi diễn đạt lại)
+        # Kiểm chứng nhánh Hybrid Semantic ASR (V14: "Chi phí đã được thanh toán." vs câu hỏi diễn đạt lại)
         torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
         vn_emb = VietnameseTextEncoder(model_id=DEFAULT_TEXT_EMBED_ID)
@@ -142,7 +142,7 @@ def main() -> None:
         gc.collect()
         torch.cuda.empty_cache()
 
-        # 4. Kiểm chứng `.venv-ocr` PP-OCRv5 tiếng Việt đọc ảnh thật có dấu "LỊCH ÔN TẬP 12"
+        # Kiểm chứng `.venv-ocr` PP-OCRv5 tiếng Việt đọc ảnh thật có dấu "LỊCH ÔN TẬP 12"
         ocr_py = project_root / ".venv-ocr" / "Scripts" / "python.exe"
         ocr_script = project_root / "scripts" / "ocr_worker.py"
         ocr_out = tmp_dir / "ocr.jsonl"

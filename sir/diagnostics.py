@@ -19,10 +19,10 @@ from sir.storage import generate_sliding_windows, sha256_file
 
 
 def check_environment(project_root: Path | None = None) -> dict[str, object]:
-    """Kiểm tra toàn diện môi trường Windows (Python 3.11/3.12, SQLite FTS5, FFmpeg/FFprobe, GPU CUDA, .venv-ocr)."""
+    """Kiểm tra môi trường Windows (Python 3.11/3.12, SQLite FTS5, FFmpeg/FFprobe, GPU CUDA, .venv-ocr)."""
     root = (project_root or Path(__file__).resolve().parent.parent).resolve()
 
-    # 1. SQLite FTS5 unicode61 tokenchars '_'
+    # Kiểm tra SQLite FTS5 với unicode61 tokenchars '_'
     fts5_ok = False
     conn = sqlite3.connect(":memory:")
     try:
@@ -35,7 +35,7 @@ def check_environment(project_root: Path | None = None) -> dict[str, object]:
     finally:
         conn.close()
 
-    # 2. FFmpeg & FFprobe
+    # Kiểm tra FFmpeg & FFprobe
     ffmpeg_bin = resolve_ffmpeg_binary("ffmpeg")
     ffprobe_bin = resolve_ffmpeg_binary("ffprobe")
     ffmpeg_ver = None
@@ -54,7 +54,7 @@ def check_environment(project_root: Path | None = None) -> dict[str, object]:
     except Exception:
         ffprobe_ver = None
 
-    # 3. PyTorch & CUDA GPU
+    # Kiểm tra PyTorch & CUDA GPU
     torch_info: dict[str, object] = {"installed": False}
     try:
         import torch
@@ -84,7 +84,7 @@ def check_environment(project_root: Path | None = None) -> dict[str, object]:
     except ImportError:
         pass
 
-    # 4. .venv-ocr
+    # Kiểm tra môi trường .venv-ocr
     ocr_py = root / ".venv-ocr" / "Scripts" / "python.exe"
     ocr_ready = False
     if ocr_py.is_file():

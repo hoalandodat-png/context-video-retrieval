@@ -1,17 +1,17 @@
 """Công cụ quản lý và đồng bộ Video từ Google Drive ra bộ đệm ngoài dự án (`scripts/sync_drive_media.py`).
 
 Ví dụ sử dụng trên Windows PowerShell:
-  # 1. Xem trạng thái liên kết Google Drive và bộ đệm ngoài dự án
+  # Xem trạng thái liên kết Google Drive và bộ đệm ngoài dự án
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --status
 
-  # 2. Tải sẵn các video đã đăng ký và ảnh thu nhỏ vào bộ đệm ngoài dự án (%LOCALAPPDATA%)
+  # Tải sẵn các video đã đăng ký và ảnh thu nhỏ vào bộ đệm ngoài dự án (%LOCALAPPDATA%)
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --prefetch
 
-  # 3. Đổi sang một link thư mục Google Drive mới hoặc đăng ký thêm video V01..V30 trên Drive
+  # Đổi sang một link thư mục Google Drive mới hoặc đăng ký thêm video V01..V30 trên Drive
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --set-folder "https://drive.google.com/drive/folders/<ID>"
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --register V01 "https://drive.google.com/file/d/<FILE_ID>/view"
 
-  # 4. Dọn bộ đệm ngoài dự án khi muốn giải phóng ổ C:
+  # Dọn bộ đệm ngoài dự án khi muốn giải phóng ổ C:
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --clear-cache
 """
 

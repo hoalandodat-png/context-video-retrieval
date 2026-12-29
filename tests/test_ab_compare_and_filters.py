@@ -61,7 +61,7 @@ def test_workbench_endpoints_ab_compare_overrides_corpus_and_benchmark(tmp_path:
     app = create_app(index_dir=idx_dir, data_root=tmp_path / "data", image_encoder=enc, text_encoder=enc)
     client = TestClient(app)
 
-    # 1. /api/search có overrides nóng + giải phẫu channel_votes + timings
+    # /api/search có overrides nóng + giải phẫu channel_votes + timings
     r_s = client.post(
         "/api/search",
         json={
@@ -77,7 +77,7 @@ def test_workbench_endpoints_ab_compare_overrides_corpus_and_benchmark(tmp_path:
     assert s_body["timings"]["total_ms"] >= 0.0
     assert len(s_body["hits"][0]["channel_votes"]) >= 1
 
-    # 2. /api/ab-compare giữa A1 (chỉ ảnh) và D1 (đa kênh) trên câu hỏi thẻ chữ "ĐỀ SỐ 12"
+    # /api/ab-compare giữa A1 (chỉ ảnh) và D1 (đa kênh) trên câu hỏi thẻ chữ "ĐỀ SỐ 12"
     r_ab = client.post(
         "/api/ab-compare",
         json={"query": "ĐỀ SỐ 12", "left_config_id": "A1", "right_config_id": "D1", "k": 3},
@@ -87,7 +87,7 @@ def test_workbench_endpoints_ab_compare_overrides_corpus_and_benchmark(tmp_path:
     assert ab_body["right"]["status"] == "ok"
     assert len(ab_body["diff_summary"]) >= 1
 
-    # 3. /api/corpus trả danh sách video, shots, ASR & OCR
+    # /api/corpus trả danh sách video, shots, ASR & OCR
     r_cp = client.get("/api/corpus?vid=V01")
     assert r_cp.status_code == 200
     cp_body = r_cp.json()
@@ -95,7 +95,7 @@ def test_workbench_endpoints_ab_compare_overrides_corpus_and_benchmark(tmp_path:
     assert len(cp_body["asr"]) == 1
     assert len(cp_body["ocr"]) == 1
 
-    # 4. /api/quick-benchmark chạy đối sánh 7 cấu hình A1..D1 trên sample_v01.jsonl
+    # /api/quick-benchmark chạy đối sánh 7 cấu hình A1..D1 trên sample_v01.jsonl
     r_bm = client.post("/api/quick-benchmark")
     assert client.post("/api/quick-benchmark?unseen=true").status_code == 422
     assert r_bm.status_code == 200

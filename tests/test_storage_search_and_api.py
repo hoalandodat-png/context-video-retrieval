@@ -143,7 +143,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     store: IndexStore = synthetic_env["store"]
     enc = synthetic_env["enc"]
 
-    # 1. Vành đai ngữ cảnh ±4s nối thẻ OCR "CÂY HƯƠNG THẢO" [10s, 11.5s) với câu thoại chỉ xuất "cây này vừa chuyển chỗ" [13s, 16s)
+    # Vành đai ngữ cảnh ±4s nối thẻ OCR "CÂY HƯƠNG THẢO" [10s, 11.5s) với câu thoại chỉ xuất "cây này vừa chuyển chỗ" [13s, 16s)
     cfg_halo = ExperimentConfig(
         config_id="B1_HALO",
         enable_image=False,
@@ -157,7 +157,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert halo_resp.hits[0].vid == "V02"
     assert 8_000 <= halo_resp.hits[0].start_ms <= 12_000
 
-    # 2. Nhúng ngữ nghĩa lời nói: câu diễn đạt lại không trùng từ khóa BM25 ("tiền thanh toán hoàn tất"
+    # Nhúng ngữ nghĩa lời nói: câu diễn đạt lại không trùng từ khóa BM25 ("tiền thanh toán hoàn tất"
     # khớp với câu thoại "học phí kỳ này đã đóng xong")
     cfg_pure_bm25 = ExperimentConfig(
         config_id="A2", enable_image=False, enable_asr=True, enable_ocr=False, enable_hybrid_asr=False
@@ -172,7 +172,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert hybrid_hit.status == "ok"
     assert hybrid_hit.hits[0].vid == "V01"
 
-    # 3. DANTE DP cho câu thuận 2 vế, câu đảo ngược (trả excluded_by_ordering) và chuỗi k = 3 sự kiện
+    # DANTE DP cho câu thuận 2 vế, câu đảo ngược (trả excluded_by_ordering) và chuỗi k = 3 sự kiện
     cfg_d1 = ExperimentConfig(
         config_id="D1",
         enable_image=True,
@@ -218,7 +218,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     a1, a2, a3 = chain3_resp.hits[0].anchors_ms
     assert a1 < a2 < a3
 
-    # 4. Kẹp biên chuyển cảnh PySceneDetect trên V02 (vết cắt tại 26.000 ms không cho C2 loang qua 26.000 ms)
+    # Kẹp biên chuyển cảnh PySceneDetect trên V02 (vết cắt tại 26.000 ms không cho C2 loang qua 26.000 ms)
     shot_resp = search_index(
         store, "rót nước trà đào vào cốc thủy tinh", cfg_d1, image_encoder=enc, text_encoder=enc
     )
@@ -226,12 +226,12 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert shot_resp.hits[0].vid == "V02"
     assert shot_resp.hits[0].end_ms <= 26_000
 
-    # 5. Từ chối câu âm đổi một con số trên thẻ chữ ("ĐỀ SỐ 15" khi kho chỉ có "ĐỀ SỐ 12")
+    # Từ chối câu âm đổi một con số trên thẻ chữ ("ĐỀ SỐ 15" khi kho chỉ có "ĐỀ SỐ 12")
     num_neg = search_index(store, 'Tìm đoạn hiện thẻ "ĐỀ SỐ 15"', cfg_d1, image_encoder=enc, text_encoder=enc)
     assert num_neg.status == "no_match"
     assert num_neg.diagnostic_reason == "missing_number_token"
 
-    # 6. Truy vấn đa sự kiện CHÉO KÊNH (Vế 1 qua OCR "ĐỀ SỐ 12" lúc ~13.5s -> Vế 2 qua Hình ảnh "mở sổ xanh" lúc 34s)
+    # Truy vấn đa sự kiện chéo kênh (vế 1 qua OCR "ĐỀ SỐ 12" lúc ~13.5s -> vế 2 qua hình ảnh "mở sổ xanh" lúc 34s)
     cross_modal = search_index(
         store,
         'Hiện thẻ "ĐỀ SỐ 12" rồi mở sổ xanh trên bàn học',
@@ -243,7 +243,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert cross_modal.hits[0].vid == "V01"
     assert cross_modal.hits[0].anchors_ms[0] < cross_modal.hits[0].anchors_ms[1]
 
-    # 7. Kiểm tra biên khoảng cách hai hành động (b - a <= max_event_gap_ms đạt vs > max_event_gap_ms bị loại)
+    # Kiểm tra biên khoảng cách hai hành động (b - a <= max_event_gap_ms đạt vs > max_event_gap_ms bị loại)
     # Sự kiện 1 kết thúc neo muộn nhất tại 36.000 ms (hoặc 37.000 ms), sự kiện 3 bắt đầu neo sớm nhất tại 49.000 ms
     far_pair = search_index(
         store,

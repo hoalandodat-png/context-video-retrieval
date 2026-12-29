@@ -70,7 +70,7 @@ def build_bilingual_index(
     work_cache = cache_dir / ".cache_bilingual"
     work_cache.mkdir(parents=True, exist_ok=True)
 
-    # 1. Nạp dữ liệu sẵn có của 24 video tiếng Việt từ index/ext-vn-24
+    # Nạp 24 video tiếng Việt sẵn có từ index/ext-vn-24
     print(f"[1/5] Loading 24 Vietnamese videos from {base_vn_index}...", flush=True)
     base_store = IndexStore.open(base_vn_index, verify_hashes=True)
     try:
@@ -106,7 +106,7 @@ def build_bilingual_index(
     finally:
         base_store.close()
 
-    # 2. Đọc các video tiếng Anh mới (EN01..EN06) từ manifest_csv
+    # Đọc danh sách video tiếng Anh mới từ manifest_csv
     vn_vids = {v.vid for v in vn_videos}
     with manifest_csv.open("r", encoding="utf-8-sig", newline="") as f:
         all_csv_rows = list(csv.DictReader(f))
@@ -151,7 +151,7 @@ def build_bilingual_index(
             extract_wav_16k_mono(play_mp4, wav_file)
         en_audio_meta[vid] = (info.audio_stream_start_ms, wav_file)
 
-    # 3. Chạy Silero-VAD + faster-whisper-small (--asr-lang auto) cho 6 video tiếng Anh
+    # Nhận dạng lời nói tự động (language=auto) cho các video tiếng Anh
     print(f"[3/5] Running Whisper ASR ({asr_model}, language=auto) on {len(en_videos)} English videos...", flush=True)
     asr_cache = work_cache / "asr_en.jsonl"
     cached_en_asr = load_evidence_jsonl(asr_cache, expected_kind="ASR") if asr_cache.is_file() else []
@@ -187,7 +187,7 @@ def build_bilingual_index(
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    # 4. Chạy PP-OCRv5 (.venv-ocr) + VietOCR (đọc cả chữ Latin tiếng Anh) cho 6 video tiếng Anh
+    # Quét OCR (.venv-ocr + VietOCR) cho các video tiếng Anh
     print(f"[4/5] Running OCR on {len(en_videos)} English videos...", flush=True)
     ocr_cache = work_cache / "ocr_en.jsonl"
     cached_en_ocr = load_evidence_jsonl(ocr_cache, expected_kind="OCR") if ocr_cache.is_file() else []
@@ -237,7 +237,7 @@ def build_bilingual_index(
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    # 5. Mã hóa khung hình tiếng Anh bằng SigLIP 2 và nhúng toàn bộ ASR VI+EN bằng multilingual-e5-base
+    # Mã hóa khung hình tiếng Anh (SigLIP 2) và nhúng toàn bộ ASR VI+EN (multilingual-e5-base)
     print(f"[5/5] Encoding {len(en_thumb_paths)} EN frames (SigLIP 2) and all VI+EN ASR ({text_model})...", flush=True)
     siglip = Siglip2Encoder(model_id=SIGLIP2_MODEL_ID)
     en_vecs = siglip.encode_images(en_thumb_paths)

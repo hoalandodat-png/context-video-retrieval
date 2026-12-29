@@ -1,4 +1,4 @@
-"""Sinh mô tả video 2 tầng (Pha 3): Cảnh (PySceneDetect + Contact Sheet) -> Chương & Tóm tắt.
+"""Sinh mô tả video 2 tầng (Cảnh -> Chương & Tóm tắt), phân tích video tải lên và tìm video từ đoạn mô tả.
 
 Hỗ trợ hai chế độ:
 - `extractive`: Tổng hợp trực tiếp từ cảnh `PySceneDetect`, lời thoại `ASR` và chữ `OCR` (0 MB VRAM, < 20 ms).
@@ -751,7 +751,7 @@ def describe_uploaded_clip(
     if q_seq.shape[0] == 0:
         raise ValueError("Không trích được khung hình hợp lệ từ video tải lên")
 
-    # 1. Gắn nhãn bối cảnh trực quan không cần huấn luyện lại bằng SigLIP 2
+    # Gắn nhãn bối cảnh trực quan bằng SigLIP 2
     concept_mat = _get_concept_matrix(image_encoder)
     mean_q = l2_normalize_rows(np.mean(q_seq, axis=0))
     mean_concept_sims = concept_mat @ mean_q
@@ -759,7 +759,7 @@ def describe_uploaded_clip(
     tags_vi = [_VISUAL_CONCEPTS[i][0] for i in top_c_idx]
     tags_en = [_VISUAL_CONCEPTS[i][1] for i in top_c_idx]
 
-    # 2. Đối chiếu từng khung mẫu với khung hình gần nhất trong kho + tìm đoạn clip khớp nhất
+    # Đối chiếu từng khung mẫu với kho và căn chỉnh chuỗi clip
     frame_notes: list[UploadedFrameNote] = []
     n_frames = q_seq.shape[0]
     step_ms = (req.duration_ms // max(1, n_frames)) if req.duration_ms > 0 else 1000
@@ -798,7 +798,7 @@ def describe_uploaded_clip(
     )
     matching_hits = clip_resp.hits
 
-    # 3. Trích thêm ngữ cảnh lời thoại/OCR từ đoạn khớp mạnh trong kho (nếu tương đồng cao)
+    # Lấy thêm lời thoại/OCR từ đoạn khớp mạnh trong kho khi độ tương đồng cao
     matched_context_lines: list[str] = []
     keywords: list[str] = []
     if matching_hits and matching_hits[0].score >= 0.72:
@@ -839,7 +839,7 @@ def describe_uploaded_clip(
         summary_vi += f' Ngữ cảnh khớp gần nhất trong kho ({matching_hits[0].vid}): "{ctx_snip}".'
         summary_en += f' Closest archive context ({matching_hits[0].vid}): "{ctx_snip}".'
 
-    # 4. Gọi VLM cục bộ nếu được bật (gửi contact sheet tạo trực tiếp từ các khung tải lên)
+    # Gọi VLM cục bộ nếu được bật
     endpoint = (req.vlm_endpoint or os.environ.get("SIR_VLM_ENDPOINT", "")).strip()
     model_name = (req.vlm_model or os.environ.get("SIR_VLM_MODEL", "qwen2.5vl:3b")).strip()
     try_vlm = req.mode == "vlm" or (req.mode == "auto" and bool(endpoint))

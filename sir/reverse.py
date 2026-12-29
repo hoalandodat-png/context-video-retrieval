@@ -1,4 +1,4 @@
-"""Truy vấn ngược (Pha 1): tìm bằng ảnh ngoài, clip ngắn có thứ tự, ảnh+chữ và giải thích đoạn."""
+"""Truy vấn ngược bằng ảnh ngoài, clip ngắn có thứ tự, ảnh+chữ và trích hồ sơ bằng chứng đoạn."""
 
 from __future__ import annotations
 

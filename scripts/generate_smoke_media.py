@@ -28,7 +28,7 @@ def generate_synthetic_60s_mp4(out_mp4: Path, duration_sec: int = 60) -> Path:
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        # 1. Tạo 60 ảnh khung 1 fps (640x360) có vết cắt cảnh rõ ở giây 28 và thẻ chữ rõ ở giây 12..16
+        # Tạo 60 ảnh khung 1 fps (640x360) có vết cắt cảnh rõ ở giây 28 và thẻ chữ rõ ở giây 12..16
         for sec in range(duration_sec):
             if sec < 28:
                 bg = (236, 242, 245)  # Cảnh 1: Bàn học sáng
@@ -50,7 +50,7 @@ def generate_synthetic_60s_mp4(out_mp4: Path, duration_sec: int = 60) -> Path:
 
             img.save(tmp_dir / f"f_{sec:04d}.jpg", format="JPEG", quality=90)
 
-        # 2. Tạo luồng âm thanh WAV 16 kHz mono (có tiếng bíp mô phỏng tiếng nói ở 4..8s và khoảng lặng)
+        # Tạo luồng âm thanh WAV 16 kHz mono (có tiếng bíp mô phỏng tiếng nói ở 4..8s và khoảng lặng)
         wav_path = tmp_dir / "track.wav"
         sample_rate = 16000
         with wave.open(str(wav_path), "wb") as wf:
@@ -68,7 +68,7 @@ def generate_synthetic_60s_mp4(out_mp4: Path, duration_sec: int = 60) -> Path:
                     buf.extend(struct.pack("<h", val))
             wf.writeframes(bytes(buf))
 
-        # 3. Ghép thành raw MP4 rồi chuẩn hóa qua đúng lệnh CFR `-g 30 -sc_threshold 0 -movflags +faststart`
+        # Ghép thành raw MP4 rồi chuẩn hóa qua đúng lệnh CFR `-g 30 -sc_threshold 0 -movflags +faststart`
         raw_mp4 = tmp_dir / "raw.mp4"
         subprocess.run(
             [

@@ -1,4 +1,4 @@
-"""Kiểm thử 3 pha mở rộng: Truy vấn ngược (ảnh/clip/giải thích), Song ngữ Việt–Anh và Mô tả 2 tầng."""
+"""Kiểm thử truy vấn ngược (ảnh/clip/giải thích), song ngữ Việt–Anh và sinh mô tả hai chiều."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _make_png_b64(rgb: tuple[int, int, int]) -> str:
 
 
 @pytest.fixture()
-def multi_phase_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def sample_archive_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("sir.api._safe_bg_thumbs", lambda _: None)
     enc = DeterministicBagEncoder(dim=64)
     # Dựng 2 video có hình ảnh đặc trưng theo màu sắc (để test ảnh/clip) và bằng chứng ASR/OCR/CAPTION
@@ -81,8 +81,8 @@ def multi_phase_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     asr_vecs = enc.encode_texts([e.raw_text for e in evidences if e.kind == "ASR"])
 
     idx_dir = build_index_atomic(
-        tmp_path / "index" / "phase3-test",
-        version="phase3-test",
+        tmp_path / "index" / "bilingual-unit-test",
+        version="bilingual-unit-test",
         split="dev",
         encoder_id=enc.encoder_id,
         videos=[
@@ -110,14 +110,12 @@ def multi_phase_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         app.state.runtime.store.close()
 
 
-# --- PHA 1: TRUY VẤN NGƯỢC ---
-
-def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, monkeypatch: pytest.MonkeyPatch) -> None:
-    tmp_path = multi_phase_env["tmp_path"]
+def test_reverse_image_composed_clip_and_segment_explanation(sample_archive_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    tmp_path = sample_archive_env["tmp_path"]
     monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
-    client = TestClient(multi_phase_env["app"])
+    client = TestClient(sample_archive_env["app"])
 
-    # 1. Tìm bằng ảnh ngoài màu xanh lam -> khớp V01 [0, 10s) hoặc V02 [20, 30s) và kẹp ranh giới cảnh
+    # Tìm bằng ảnh ngoài màu xanh lam -> khớp V01 [0, 10s) hoặc V02 [20, 30s) và kẹp ranh giới cảnh
     blue_b64 = _make_png_b64((20, 120, 220))
     r_img = client.post("/api/search/by-image", json={"image_base64": blue_b64, "k": 3})
     assert r_img.status_code == 200
@@ -127,7 +125,7 @@ def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, mo
     assert b_img["hits"][0]["channel_votes"][0]["channel"] == "IMAGE_QUERY"
     assert len(b_img["hits"][0]["filmstrip"]) >= 2
 
-    # 2. Tìm kết hợp Ảnh + Chữ (Composed Retrieval) + bổ trợ OCR
+    # Tìm kết hợp Ảnh + Chữ (Composed Retrieval) + bổ trợ OCR
     red_b64 = _make_png_b64((220, 40, 40))
     r_comp = client.post(
         "/api/search/by-image",
@@ -145,7 +143,7 @@ def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, mo
     assert b_comp["hits"][0]["vid"] == "V01"
     assert 8_000 <= b_comp["hits"][0]["start_ms"] <= 16_000
 
-    # 3. Tìm bằng clip ngắn có bảo toàn thứ tự (Xanh lam -> Đỏ -> Xanh lá khớp V01 tốt hơn V02 bị đảo ngược)
+    # Tìm bằng clip ngắn có bảo toàn thứ tự (Xanh lam -> Đỏ -> Xanh lá khớp V01 tốt hơn V02 bị đảo ngược)
     green_b64 = _make_png_b64((30, 200, 70))
     r_clip = client.post(
         "/api/search/by-clip",
@@ -167,7 +165,7 @@ def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, mo
     assert r_internal.status_code == 200
     assert r_internal.json()["hits"][0]["vid"] == "V02"
 
-    # 4. Nâng cấp /api/refine với anchor_image_base64
+    # Kiểm tra /api/refine với anchor_image_base64
     r_ref = client.post(
         "/api/refine",
         json={
@@ -179,7 +177,7 @@ def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, mo
     )
     assert r_ref.status_code == 200
 
-    # 5. Hồ sơ bằng chứng ngược (/api/explain-segment)
+    # Hồ sơ bằng chứng ngược (/api/explain-segment)
     r_exp = client.post(
         "/api/explain-segment",
         json={"vid": "V01", "start_ms": 0, "end_ms": 18_000, "similar_k": 4},
@@ -197,8 +195,6 @@ def test_reverse_image_composed_clip_and_segment_explanation(multi_phase_env, mo
     # Payload lỗi trả 422
     assert client.post("/api/search/by-image", json={"image_base64": "not-valid-base64!!!"}).status_code == 422
 
-
-# --- PHA 2: SONG NGỮ VIỆT–ANH ---
 
 def test_bilingual_language_detection_diacritic_guard_ordering_and_numbers() -> None:
     assert detect_query_language("Hướng dẫn rửa tay bằng xà phòng") == "vi"
@@ -251,9 +247,9 @@ def test_bilingual_language_detection_diacritic_guard_ordering_and_numbers() -> 
     assert "rửa tay" in translate_en_to_vi_offline("washing hands with soap")
 
 
-def test_bilingual_search_and_caption_excluded_from_d1_number_gate(multi_phase_env) -> None:
-    store: IndexStore = multi_phase_env["store"]
-    enc = multi_phase_env["enc"]
+def test_bilingual_search_and_caption_excluded_from_d1_number_gate(sample_archive_env) -> None:
+    store: IndexStore = sample_archive_env["store"]
+    enc = sample_archive_env["enc"]
     cfg_d1 = ExperimentConfig.from_yaml(ROOT / "configs" / "D1.yaml").model_copy(
         update={"use_learned_reranker": False, "min_rrf_score": 0.004, "min_peak_to_median_margin": 0.0}
     )
@@ -275,16 +271,14 @@ def test_bilingual_search_and_caption_excluded_from_d1_number_gate(multi_phase_e
     assert cap_num_resp.diagnostic_reason == "missing_number_token"
 
 
-# --- PHA 3: SINH MÔ TẢ 2 TẦNG & KẾT NỐI VLM CỤC BỘ ---
-
 def test_two_tier_video_description_extractive_cache_and_mock_vlm(
-    multi_phase_env, monkeypatch: pytest.MonkeyPatch
+    sample_archive_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tmp_path = multi_phase_env["tmp_path"]
+    tmp_path = sample_archive_env["tmp_path"]
     monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
-    client = TestClient(multi_phase_env["app"])
+    client = TestClient(sample_archive_env["app"])
 
-    # 1. Chế độ extractive chạy không cần VLM, sinh đủ cảnh + chương + tóm tắt và lưu đệm SQLite phụ
+    # Chế độ extractive chạy không cần VLM, sinh đủ cảnh + chương + tóm tắt và lưu đệm SQLite phụ
     r1 = client.post("/api/describe/V01", json={"mode": "extractive"})
     assert r1.status_code == 200
     d1 = r1.json()
@@ -300,7 +294,7 @@ def test_two_tier_video_description_extractive_cache_and_mock_vlm(
     assert r2.status_code == 200
     assert r2.json()["cached"] is True
 
-    # 2. Chế độ VLM cục bộ (mock HTTP để kiểm tra cả contact sheet PNG + JSON có cấu trúc + tóm tắt tầng 2)
+    # Chế độ VLM cục bộ (mock HTTP để kiểm tra cả contact sheet PNG + JSON có cấu trúc + tóm tắt tầng 2)
     seen_calls: list[bool] = []
 
     def _fake_vlm(endpoint: str, model: str, prompt: str, *, image_b64: str | None = None, timeout: int = 90):
@@ -329,7 +323,7 @@ def test_two_tier_video_description_extractive_cache_and_mock_vlm(
     assert any(seen_calls) and (False in seen_calls)  # Gọi cả tầng 1 (có ảnh) và tầng 2 (text-only)
     assert "Tóm tắt VLM" in dv["summary_vi"]
 
-    # 3. Khi VLM tắt: mode="vlm" trả 503 rõ ràng; mode="auto" tự rơi an toàn về extractive
+    # Khi VLM tắt: mode="vlm" trả 503 rõ ràng; mode="auto" tự rơi an toàn về extractive
     def _down_vlm(*args, **kwargs):
         raise ConnectionRefusedError("Ollama offline")
 
@@ -397,7 +391,7 @@ def test_random_rounds_api_and_language_filtering(tmp_path: Path, monkeypatch: p
     )
     try:
         client = TestClient(app)
-        # 1. Chế độ trộn song ngữ all + seed cố định lặp lại giống hệt nhau
+        # Chế độ trộn song ngữ all + seed cố định lặp lại giống hệt nhau
         r1 = client.post("/api/random-rounds", json={"rounds": 6, "language": "all", "mode": "search", "seed": 42})
         r2 = client.post("/api/random-rounds", json={"rounds": 6, "language": "all", "mode": "search", "seed": 42})
         assert r1.status_code == 200 and r2.status_code == 200
@@ -411,26 +405,26 @@ def test_random_rounds_api_and_language_filtering(tmp_path: Path, monkeypatch: p
         for a, b in zip(d1["items"], d1["items"][1:]):
             assert a["vid"] != b["vid"]
 
-        # 2. Lọc riêng video tiếng Anh
+        # Lọc riêng video tiếng Anh
         r_en = client.post("/api/random-rounds", json={"rounds": 3, "language": "en", "mode": "search", "seed": 7})
         assert r_en.status_code == 200
         d_en = r_en.json()
         assert len(d_en["items"]) == 3
         assert all(it["video_lang"] == "en" and it["vid"] == "EN01" for it in d_en["items"])
 
-        # 3. Lọc riêng video tiếng Việt ở chế độ clips
+        # Lọc riêng video tiếng Việt ở chế độ clips
         r_vi = client.post("/api/random-rounds", json={"rounds": 4, "language": "vi", "mode": "clips", "seed": 9})
         assert r_vi.status_code == 200
         assert all(it["video_lang"] == "vi" and it["vid"] in {"V01", "V02"} for it in r_vi.json()["items"])
 
-        # 4. Ngẫu nhiên không seed cho kết quả khác nhau giữa nhiều lượt gọi
+        # Ngẫu nhiên không seed cho kết quả khác nhau giữa nhiều lượt gọi
         unseeded_orders = {
             tuple((it["vid"], it["start_ms"]) for it in client.post("/api/random-rounds", json={"rounds": 6, "mode": "clips"}).json()["items"])
             for _ in range(8)
         }
         assert len(unseeded_orders) >= 2
 
-        # 5. Config không tồn tại -> 422
+        # Config không tồn tại -> 422
         assert client.post("/api/random-rounds", json={"config_id": "INVALID_CFG"}).status_code == 422
     finally:
         if app.state.runtime.store is not None:
@@ -486,13 +480,13 @@ def test_bilingual_vi_en_index_labels_and_drive_manifest_integrity() -> None:
 
 
 def test_bidirectional_video_upload_describe_and_description_to_video(
-    multi_phase_env, monkeypatch: pytest.MonkeyPatch
+    sample_archive_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tmp_path = multi_phase_env["tmp_path"]
+    tmp_path = sample_archive_env["tmp_path"]
     monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
-    client = TestClient(multi_phase_env["app"])
+    client = TestClient(sample_archive_env["app"])
 
-    # 1. Chiều Video -> Mô tả cho tệp video tải lên (chuỗi khung hình base64)
+    # Chiều Video -> Mô tả cho tệp video tải lên (chuỗi khung hình base64)
     blue_b64 = _make_png_b64((20, 120, 220))
     red_b64 = _make_png_b64((220, 40, 40))
     green_b64 = _make_png_b64((30, 200, 70))
@@ -517,7 +511,7 @@ def test_bidirectional_video_upload_describe_and_description_to_video(
     assert up["matching_hits"][0]["vid"] == "V01"
     assert up["suggested_search_query"]
 
-    # 2. Chiều Mô tả -> Video cho đoạn mô tả nhiều câu kèm tiền tố boilerplate
+    # Chiều Mô tả -> Video cho đoạn mô tả nhiều câu kèm tiền tố boilerplate
     r_d2v = client.post(
         "/api/search/by-description",
         json={
@@ -534,7 +528,7 @@ def test_bidirectional_video_upload_describe_and_description_to_video(
     assert d2v["config_id"] == "DESC_TO_VIDEO"
     assert d2v["hits"][0]["vid"] == "V01"
 
-    # 3. Vòng khép kín: lấy mô tả từ /api/describe/V02 rồi tìm ngược lại bằng /api/search/by-description
+    # Vòng khép kín: lấy mô tả từ /api/describe/V02 rồi tìm ngược lại bằng /api/search/by-description
     r_v2 = client.post("/api/describe/V02", json={"mode": "extractive"})
     assert r_v2.status_code == 200
     v2_desc = r_v2.json()["scenes"][1]["caption_vi"]
@@ -542,6 +536,6 @@ def test_bidirectional_video_upload_describe_and_description_to_video(
     assert r_back.status_code == 200
     assert r_back.json()["hits"][0]["vid"] == "V02"
 
-    # 4. Payload lỗi -> 422
+    # Payload lỗi -> 422
     assert client.post("/api/describe/upload", json={"frames_base64": []}).status_code == 422
     assert client.post("/api/search/by-description", json={"description": " "}).status_code == 422

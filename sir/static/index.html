@@ -1185,7 +1185,7 @@ function renderResponse(data) {
   });
 }
 
-// --- A/B CONFIG COMPARE ---
+// So sánh hai cấu hình song song
 document.getElementById('runAbBtn').onclick = async () => {
   const q = document.getElementById('queryInput').value.trim();
   const out = document.getElementById('abOutput');
@@ -1226,7 +1226,7 @@ document.getElementById('runAbBtn').onclick = async () => {
   `;
 };
 
-// --- LIVE ABLATION BENCHMARK ---
+// Bảng chấm đối sánh A1..D1
 function renderBenchmark(out, data) {
   out.replaceChildren();
   const summary = document.createElement('div');
@@ -1310,7 +1310,7 @@ document.getElementById('runBenchBtn').onclick = async () => {
   }
 };
 
-// --- CORPUS INSPECTOR ---
+// Tra cứu dữ liệu chỉ mục theo video
 async function loadCorpusVid(vid = '') {
   const res = await fetch(`/api/corpus?vid=${encodeURIComponent(vid)}`);
   if (!res.ok) return;
@@ -1354,7 +1354,7 @@ function openCorpusDrawer() {
 }
 document.getElementById('corpusVidSel').onchange = (e) => loadCorpusVid(e.target.value);
 
-// --- PHASE 1: REVERSE RETRIEVAL & SEGMENT EXPLANATION ---
+// Tìm ngược bằng ảnh, clip và hồ sơ bằng chứng đoạn
 let uploadedImageB64 = null;
 
 async function populateVideoSelectors() {
@@ -1598,7 +1598,7 @@ document.getElementById('explainActiveBtn').onclick = () => {
   loadSegmentExplanation(activeSegment.vid, activeSegment.startMs, activeSegment.endMs);
 };
 
-// --- PHASE 3 + TWO-WAY VIDEO <-> DESCRIPTION STUDIO ---
+// Chuyển đổi hai chiều Video <-> Mô tả
 let currentDescDir = 'v2d';
 let lastGeneratedDescriptionText = '';
 
@@ -1941,7 +1941,7 @@ document.getElementById('descToVidForm').onsubmit = async (e) => {
   }
 };
 
-// --- RANDOM MULTI-ROUND RUNNER (VI + EN) ---
+// Chạy ngẫu nhiên nhiều lượt video
 let randItems = [];
 let randCursor = -1;
 let randActive = false;

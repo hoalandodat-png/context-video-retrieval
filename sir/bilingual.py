@@ -1,4 +1,4 @@
-"""Hỗ trợ truy vấn song ngữ Việt–Anh (Pha 2): nhận diện ngôn ngữ, tách thứ tự, số đếm và cầu từ vựng."""
+"""Hỗ trợ truy vấn song ngữ Việt–Anh: nhận diện ngôn ngữ, tách thứ tự, số đếm và cầu từ vựng."""
 
 from __future__ import annotations
 
