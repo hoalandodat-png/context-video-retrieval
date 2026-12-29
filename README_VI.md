@@ -44,11 +44,14 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
    - Tách tiếng nói bằng `Silero-VAD`, nhận dạng lời Việt bằng `PhoWhisper-small` (CTranslate2 FP16) và nhúng ngữ nghĩa câu thoại bằng `dangvantuan/vietnamese-document-embedding` (`text_vectors.f32.npy`).
    - Phát hiện vùng chữ bằng `PP-OCRv5_mobile_det` trong môi trường `.venv-ocr` riêng (gom lô theo kích thước khung hình cho video `16:9` và `4:3`), đọc dấu bằng `VietOCR` (`vgg_seq2seq` trên GPU) và loại bỏ băng chữ/logo xuất hiện trên `> 60%` số khung có chữ của cùng video.
    - Ghi nguyên tử SQLite FTS5 hai cột (`tokens_nfc`, `tokens_ascii` gồm âm tiết đơn và cặp âm tiết nối gạch dưới) kèm kiểm tra mã băm `SHA-256` (`python -m sir.check`).
-2. **Truy xuất trực tuyến (`sir.search`):**
-   - Tách câu truy vấn theo 5 mẫu quan hệ thời gian tiếng Việt trước khi khôi phục dấu bằng `Claví vi-VN v3` và đối chiếu cặp từ chỉ mục ([`docs/Bao-cao-Tim-kiem-Khong-dau.md`](docs/Bao-cao-Tim-kiem-Khong-dau.md)).
-   - Hợp nhất RRF trên cửa sổ `8s/4s` giữa 4 nhánh (`image`, `ASR`, `OCR` kèm vùng đệm `±4s`, và `ASR_SEM`) với trọng số điều chỉnh theo câu hỏi và bộ xếp hạng lại cặp (`sir.reranker`).
-   - Giải chuỗi `k >= 2` sự kiện bằng quy hoạch động `O(k·T)` (giới hạn giãn cách `30s`), tinh chỉnh biên 1 giây kẹp theo `PySceneDetect`, ghép các cảnh liền nhau có chung dòng chữ (`SCENE_OCR`) và áp dụng cổng từ chối hai tầng (`D1`).
-3. **Kho video trên Google Drive (`sir.drive_media`):**
+2. **Truy xuất trực tuyến và song ngữ (`sir.search`, `sir.bilingual`):**
+   - Nhận diện ngôn ngữ câu hỏi (`vi`, `en`, `mixed`), tách chuỗi theo cả 5 mẫu thời gian tiếng Việt lẫn tiếng Anh (`after`, `before`, `then`, `followed by`); bỏ qua `Claví vi-VN v3` với tiếng Anh và bảo vệ từ tiếng Anh trong câu pha trộn ([`docs/Bao-cao-Tim-kiem-Khong-dau.md`](docs/Bao-cao-Tim-kiem-Khong-dau.md)).
+   - Hợp nhất RRF trên cửa sổ `8s/4s` giữa 4 nhánh (`image`, `ASR`, `OCR` kèm vùng đệm `±4s`, và `ASR_SEM`) kèm cầu từ vựng ngoại tuyến cho truy vấn tiếng Anh và bộ xếp hạng lại cặp (`sir.reranker`).
+   - Giải chuỗi `k >= 2` sự kiện bằng quy hoạch động `O(k·T)` (giới hạn giãn cách `30s`), tinh chỉnh biên 1 giây kẹp theo `PySceneDetect`, ghép các cảnh liền nhau có chung dòng chữ (`SCENE_OCR`) và áp dụng cổng từ chối hai tầng (`D1`, tách riêng `CAPTION` khỏi cổng kiểm tra mã số).
+3. **Truy vấn ngược và sinh mô tả 2 tầng (`sir.reverse`, `sir.describe`):**
+   - Tìm ngược bằng ảnh ngoài hoặc ảnh+chữ (`POST /api/search/by-image`), căn chỉnh chuỗi khung hình cho clip ngắn (`POST /api/search/by-clip`) và trích hồ sơ bằng chứng ngược cho bất kỳ đoạn video nào (`POST /api/explain-segment`).
+   - Sinh mô tả 2 tầng (cảnh `PySceneDetect` → chương & tóm tắt toàn video) qua `POST /api/describe/{vid}` theo chế độ trích rút `0 VRAM` hoặc kết nối VLM cục bộ (Ollama / OpenAI-compatible HTTP gửi ảnh lưới `contact_sheet`), lưu đệm vào SQLite phụ ngoài thư mục chỉ mục gốc.
+4. **Kho video trên Google Drive (`sir.drive_media`):**
    - Tệp [`configs/drive_media.json`](configs/drive_media.json) lưu mã tệp và `SHA-256` cho video cùng gói ảnh thu nhỏ. Ứng dụng lưu bộ đệm ngoài thư mục dự án (`%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
 
 ![Phát video qua HTTP 206 từ bộ đệm Google Drive và bảng điểm thành phần RRF](assets/ui_playback.png)

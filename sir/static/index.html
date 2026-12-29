@@ -21,6 +21,10 @@
     margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     background: var(--bg); color: var(--ink);
   }
+  input, select, button { accent-color: var(--teal); }
+  :is(input, select, button, summary):focus-visible {
+    outline: 2px solid var(--teal); outline-offset: 2px;
+  }
   header {
     background: var(--teal-dark); color: #fff; padding: 12px 22px;
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
@@ -144,6 +148,33 @@
   .corpus-scroll { max-height: 280px; overflow-y: auto; border: 1px solid #dce7e9; border-radius: 5px; padding: 6px; margin-top: 6px; background: #fff; }
   .corpus-item { padding: 4px 6px; border-bottom: 1px solid #eef4f5; cursor: pointer; font-size: 0.78rem; }
   .corpus-item:hover { background: #eef8f6; }
+  fieldset.mode-group {
+    border: 1px solid #cde0e2; border-radius: 6px; padding: 6px 10px; margin: 0 0 8px 0;
+    display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+  }
+  fieldset.mode-group legend { font-size: 0.76rem; font-weight: 700; color: var(--teal-dark); padding: 0 4px; }
+  .field-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
+  .field-row label { font-weight: 600; font-size: 0.78rem; color: #20454e; }
+  .field-row input[type="text"], .field-row input[type="number"], .field-row select {
+    padding: 5px 8px; border: 1px solid #b8cdd1; border-radius: 5px; font-size: 0.82rem;
+  }
+  .rev-preview { display: none; max-height: 92px; border-radius: 5px; border: 1px solid var(--line); margin-top: 4px; }
+  details.chap-item {
+    border: 1px solid #d4e2e4; border-radius: 6px; background: #fff; margin-bottom: 6px; padding: 6px 9px;
+  }
+  details.chap-item summary {
+    cursor: pointer; font-weight: 700; font-size: 0.82rem; color: var(--teal-dark);
+    list-style: none; display: flex; align-items: center; gap: 6px;
+  }
+  details.chap-item summary::before { content: "▸"; font-size: 0.85rem; transition: transform 0.15s; }
+  details.chap-item[open] > summary::before { transform: rotate(90deg); }
+  .scene-row {
+    border-top: 1px dashed #dce7e9; padding: 6px 0; margin-top: 6px; font-size: 0.78rem;
+  }
+  .explain-panel {
+    margin-top: 12px; padding: 10px 12px; border: 1px solid #bddbd7; border-radius: 7px;
+    background: #f6fbfa; font-size: 0.8rem; display: none;
+  }
   @media (max-width: 640px) {
     header { padding: 12px; }
     header h1 { font-size: 1rem; }
@@ -184,6 +215,8 @@
       <button type="button" class="secondary small" onclick="toggleDrawer('abDrawer')">So sánh 2 cấu hình</button>
       <button type="button" class="secondary small" onclick="toggleDrawer('benchDrawer')">Chấm A1–D1</button>
       <button type="button" class="secondary small" onclick="openCorpusDrawer()">Xem dữ liệu kho</button>
+      <button type="button" class="secondary small" onclick="openReverseDrawer()">Tìm ảnh / clip</button>
+      <button type="button" class="secondary small" onclick="openDescribeDrawer()">Mô tả &amp; Chương</button>
       <button type="button" class="secondary small" onclick="toggleDrawer('refineDrawer')">Lọc lượt 2</button>
     </div>
 
@@ -254,6 +287,103 @@
       </div>
     </div>
 
+    <div class="drawer" id="reverseDrawer">
+      <form id="reverseForm" aria-labelledby="revHeading">
+        <strong id="revHeading" style="display:block;margin-bottom:6px">Truy vấn ngược bằng ảnh ngoài, ảnh+chữ hoặc clip ngắn</strong>
+        <fieldset class="mode-group">
+          <legend>Chế độ tìm ngược</legend>
+          <label><input type="radio" name="revMode" value="image" checked /> Ảnh ngoài / Ảnh + chữ</label>
+          <label><input type="radio" name="revMode" value="clip" /> Đoạn video / Clip ngắn</label>
+        </fieldset>
+
+        <div id="revImagePane">
+          <div class="field-row">
+            <label for="revImageFile">Chọn ảnh PNG/JPG tải lên (hoặc để trống nếu dùng khung đang phát):</label>
+            <input type="file" id="revImageFile" name="revImageFile" accept="image/*" />
+            <img id="revImagePreview" class="rev-preview" alt="Xem trước ảnh truy vấn" />
+          </div>
+          <div class="field-row">
+            <label for="revTextMod">Mô tả chữ điều chỉnh (tùy chọn, vd: “ban đêm”, “đoạn giải thích chi phí”):</label>
+            <input type="text" id="revTextMod" name="revTextMod" placeholder="Nhập thêm mô tả chữ bằng tiếng Việt hoặc tiếng Anh..." />
+          </div>
+          <div class="field-row">
+            <label for="revOcrHint">Chữ / mã trên ảnh (tùy chọn, bổ trợ FTS5 OCR):</label>
+            <input type="text" id="revOcrHint" name="revOcrHint" placeholder="Ví dụ: 9-1-1, BƯU ĐIỆN..." />
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+            <label for="revImgWeight" style="font-size:0.78rem;font-weight:600">Trọng số ảnh: <span id="revWeightVal">0.75</span></label>
+            <input type="range" id="revImgWeight" min="0.1" max="1.0" step="0.05" value="0.75" style="flex:1" />
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="submit" class="small">Tìm đoạn từ ảnh</button>
+            <button type="button" class="secondary small" id="revUseActiveFrameBtn">Tìm từ khung đang chọn</button>
+          </div>
+        </div>
+
+        <div id="revClipPane" style="display:none">
+          <div class="ab-cols" style="margin-top:0">
+            <div class="field-row">
+              <label for="revClipVid">Video nguồn trong kho:</label>
+              <select id="revClipVid" name="revClipVid"></select>
+            </div>
+            <div class="field-row">
+              <label for="revClipFile">Hoặc chọn clip MP4 ngắn cục bộ (lấy mẫu 1 fps):</label>
+              <input type="file" id="revClipFile" accept="video/*" />
+            </div>
+          </div>
+          <div class="param-grid" style="grid-template-columns:1fr 1fr auto;align-items:end;margin-top:0;margin-bottom:8px">
+            <div><label for="revClipStart">Bắt đầu (giây)</label><input type="number" id="revClipStart" min="0" step="1" value="0" /></div>
+            <div><label for="revClipEnd">Kết thúc (giây)</label><input type="number" id="revClipEnd" min="1" step="1" value="8" /></div>
+            <button type="button" class="secondary small" id="revFromPlayingBtn">Lấy đoạn đang phát</button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.78rem;margin-bottom:8px">
+            <input type="checkbox" id="revExcludeSelf" checked /> Loại trừ chính đoạn nguồn (tìm cảnh tương tự ở chỗ khác)
+          </label>
+          <div>
+            <button type="submit" class="small">Tìm clip tương tự (căn chỉnh chuỗi)</button>
+          </div>
+        </div>
+        <div id="revStatus" aria-live="polite" style="margin-top:6px;font-size:0.78rem;color:var(--muted)"></div>
+      </form>
+    </div>
+
+    <div class="drawer" id="describeDrawer">
+      <form id="describeForm" aria-labelledby="descHeading">
+        <strong id="descHeading" style="display:block;margin-bottom:6px">Sinh mô tả 2 tầng (Cảnh → Chương &amp; Tóm tắt)</strong>
+        <div class="ab-cols" style="margin-top:0">
+          <div class="field-row">
+            <label for="descVidSel">Chọn video:</label>
+            <select id="descVidSel" name="descVidSel"></select>
+          </div>
+          <div class="field-row">
+            <label for="descModeSel">Chế độ sinh mô tả:</label>
+            <select id="descModeSel" name="descModeSel">
+              <option value="auto">Tự động (VLM nếu có, không thì Trích rút)</option>
+              <option value="extractive">Trích rút nhanh từ Cảnh + ASR + OCR (0 VRAM)</option>
+              <option value="vlm">VLM cục bộ (Ollama / OpenAI HTTP)</option>
+            </select>
+          </div>
+        </div>
+        <div class="ab-cols" style="margin-top:0">
+          <div class="field-row">
+            <label for="descVlmUrl">Endpoint VLM cục bộ (tùy chọn):</label>
+            <input type="text" id="descVlmUrl" placeholder="http://127.0.0.1:11434/api/chat" />
+          </div>
+          <div class="field-row">
+            <label for="descVlmModel">Tên mô hình VLM:</label>
+            <input type="text" id="descVlmModel" value="qwen2.5vl:3b" />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+          <button type="submit" class="accent small" id="runDescBtn">Tạo mô tả &amp; phân chương</button>
+          <label style="font-size:0.78rem;display:inline-flex;align-items:center;gap:4px">
+            <input type="checkbox" id="descForceRefresh" /> Tạo lại (bỏ đệm cũ)
+          </label>
+        </div>
+      </form>
+      <div id="descOutput" aria-live="polite" style="margin-top:6px;font-size:0.8rem;color:var(--muted)">Chọn video để sinh tóm tắt, danh sách chương và mô tả từng cảnh.</div>
+    </div>
+
     <div class="drawer" id="refineDrawer">
       <strong>Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
       <input id="followupInput" type="text" style="width:100%;padding:6px 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px" placeholder="Nhập gợi ý bổ sung lượt 2..." />
@@ -291,8 +421,11 @@
       <button type="button" class="secondary small" id="peekBeforeBtn">Xem 4s trước ([)</button>
       <button type="button" class="secondary small" id="replayCoreBtn">Phát lại đoạn</button>
       <button type="button" class="secondary small" id="peekAfterBtn">Xem 4s sau (])</button>
+      <button type="button" class="secondary small" id="explainActiveBtn">Giải thích đoạn này</button>
     </div>
     <div class="seek-status" id="seekInfo">Chọn một kết quả bên trái để phát đúng khoảng thời gian.</div>
+
+    <div class="explain-panel" id="explainBox" aria-live="polite"></div>
 
     <div class="compare-panel" id="compareBox">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -506,8 +639,12 @@ function renderTimingsAndWeights(data) {
   const bar = document.getElementById('timingBar');
   const t = data.timings || {};
   const w = data.effective_weights || {};
+  const langTag = data.query_language && data.query_language !== 'vi'
+    ? `<span class="timing-pill">Ngôn ngữ: <strong>${data.query_language.toUpperCase()}</strong></span>`
+    : '';
   bar.innerHTML = `
     <span class="timing-pill">Cấu hình: <strong>${data.config_id}</strong></span>
+    ${langTag}
     <span class="timing-pill">Trọng số α: Img=${w.image ?? '-'} · ASR=${w.asr ?? '-'} · OCR=${w.ocr ?? '-'} · Sem=${w.asr_sem ?? '-'}</span>
     <span class="timing-pill">Ảnh mmap: <strong>${t.image_ms ?? 0} ms</strong></span>
     <span class="timing-pill">FTS5 BM25: <strong>${t.fts5_ms ?? 0} ms</strong></span>
@@ -571,6 +708,7 @@ function renderResponse(data) {
         <button type="button" class="small" data-act="play">Phát đoạn này</button>
         <button type="button" class="secondary small" data-act="cmp">So sánh cạnh nhau (C)</button>
         <button type="button" class="secondary small" data-act="sim">Tìm cảnh tương tự</button>
+        <button type="button" class="secondary small" data-act="explain">Giải thích đoạn</button>
         <button type="button" class="secondary small" data-act="pos">+ Giống cảnh cần tìm</button>
         <button type="button" class="secondary small" data-act="neg">- Loại cảnh này</button>
       </div>
@@ -579,6 +717,7 @@ function renderResponse(data) {
     card.querySelector('[data-act="play"]').onclick = (ev) => { ev.stopPropagation(); highlightSelection(idx); playSegment(h.vid, h.start_ms, h.end_ms, h.anchors_ms); };
     card.querySelector('[data-act="cmp"]').onclick = (ev) => { ev.stopPropagation(); pinToCompare(h); };
     card.querySelector('[data-act="sim"]').onclick = (ev) => { ev.stopPropagation(); loadSimilar(h.anchor_frame_id); };
+    card.querySelector('[data-act="explain"]').onclick = (ev) => { ev.stopPropagation(); loadSegmentExplanation(h.vid, h.start_ms, h.end_ms); };
     card.querySelector('[data-act="pos"]').onclick = (ev) => { ev.stopPropagation(); if (h.anchor_frame_id != null) { posFrames.add(h.anchor_frame_id); updateRocchioLabel(); } };
     card.querySelector('[data-act="neg"]').onclick = (ev) => { ev.stopPropagation(); if (h.anchor_frame_id != null) { negFrames.add(h.anchor_frame_id); updateRocchioLabel(); } };
     list.appendChild(card);
@@ -753,6 +892,322 @@ function openCorpusDrawer() {
   }
 }
 document.getElementById('corpusVidSel').onchange = (e) => loadCorpusVid(e.target.value);
+
+// --- PHASE 1: REVERSE RETRIEVAL & SEGMENT EXPLANATION ---
+let uploadedImageB64 = null;
+
+async function populateVideoSelectors() {
+  const res = await fetch('/api/corpus');
+  if (!res.ok) return;
+  const data = await res.json();
+  for (const selId of ['revClipVid', 'descVidSel']) {
+    const sel = document.getElementById(selId);
+    if (!sel) continue;
+    const prev = sel.value;
+    sel.innerHTML = '';
+    (data.videos || []).forEach(v => {
+      const o = new Option(`${v.vid} (${Math.round(v.duration_ms / 1000)}s · ${v.shots} cảnh)`, v.vid, false, v.vid === prev);
+      sel.add(o);
+    });
+  }
+}
+
+function openReverseDrawer() {
+  toggleDrawer('reverseDrawer');
+  if (document.getElementById('reverseDrawer').classList.contains('open')) {
+    populateVideoSelectors();
+  }
+}
+
+function openDescribeDrawer() {
+  toggleDrawer('describeDrawer');
+  if (document.getElementById('describeDrawer').classList.contains('open')) {
+    populateVideoSelectors();
+  }
+}
+
+document.querySelectorAll('input[name="revMode"]').forEach(radio => {
+  radio.onchange = () => {
+    const mode = document.querySelector('input[name="revMode"]:checked').value;
+    document.getElementById('revImagePane').style.display = mode === 'image' ? 'block' : 'none';
+    document.getElementById('revClipPane').style.display = mode === 'clip' ? 'block' : 'none';
+  };
+});
+
+document.getElementById('revImgWeight').oninput = (e) => {
+  document.getElementById('revWeightVal').textContent = Number(e.target.value).toFixed(2);
+};
+
+document.getElementById('revImageFile').onchange = (e) => {
+  const file = e.target.files && e.target.files[0];
+  const prev = document.getElementById('revImagePreview');
+  if (!file) { uploadedImageB64 = null; prev.style.display = 'none'; return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    uploadedImageB64 = String(reader.result || '');
+    prev.src = uploadedImageB64;
+    prev.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('revFromPlayingBtn').onclick = () => {
+  if (!activeSegment) {
+    document.getElementById('revStatus').textContent = 'Chưa có đoạn đang phát để lấy mốc.';
+    return;
+  }
+  document.getElementById('revClipVid').value = activeSegment.vid;
+  document.getElementById('revClipStart').value = Math.floor(activeSegment.startMs / 1000);
+  document.getElementById('revClipEnd').value = Math.max(1, Math.ceil(activeSegment.endMs / 1000));
+};
+
+async function sampleLocalVideoFrames(file, maxFrames = 8) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    const url = URL.createObjectURL(file);
+    v.src = url;
+    v.onloadedmetadata = async () => {
+      try {
+        const dur = Math.max(1, v.duration || 1);
+        const n = Math.min(maxFrames, Math.max(2, Math.floor(dur)));
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = Math.max(180, Math.round(320 * (v.videoHeight || 180) / (v.videoWidth || 320)));
+        const ctx = canvas.getContext('2d');
+        const frames = [];
+        for (let i = 0; i < n; i++) {
+          const targetT = Math.min(dur - 0.1, (dur * i) / n);
+          await new Promise((res) => {
+            v.onseeked = () => res();
+            v.currentTime = Math.max(0, targetT);
+          });
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+          frames.push(canvas.toDataURL('image/jpeg', 0.82));
+        }
+        URL.revokeObjectURL(url);
+        resolve(frames);
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
+    };
+    v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Không đọc được tệp video cục bộ')); };
+  });
+}
+
+async function runReverseImageSearch(useActiveFrame = false) {
+  const st = document.getElementById('revStatus');
+  const payload = {
+    text_modifier: document.getElementById('revTextMod').value.trim(),
+    ocr_text: document.getElementById('revOcrHint').value.trim(),
+    image_weight: Number(document.getElementById('revImgWeight').value),
+    k: 5,
+  };
+  if (useActiveFrame) {
+    const h = currentHits[selectedIdx];
+    if (!h || h.anchor_frame_id == null) {
+      st.textContent = 'Hãy chạy tìm kiếm và chọn một kết quả trước.';
+      return;
+    }
+    payload.frame_id = h.anchor_frame_id;
+    payload.exclude_same_window_ms = 2500;
+  } else if (uploadedImageB64) {
+    payload.image_base64 = uploadedImageB64;
+  } else {
+    st.textContent = 'Hãy chọn tệp ảnh tải lên hoặc bấm "Tìm từ khung đang chọn".';
+    return;
+  }
+  st.textContent = 'Đang mã hóa ảnh và tìm đoạn khớp...';
+  const res = await fetch('/api/search/by-image', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) { st.textContent = data.detail || 'Lỗi tìm ảnh'; return; }
+  st.textContent = `Đã tìm xong (${data.elapsed_ms} ms) · ${data.hits.length} đoạn.`;
+  renderResponse(data);
+}
+
+document.getElementById('revUseActiveFrameBtn').onclick = () => runReverseImageSearch(true);
+
+document.getElementById('reverseForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const mode = document.querySelector('input[name="revMode"]:checked').value;
+  if (mode === 'image') {
+    await runReverseImageSearch(false);
+    return;
+  }
+  const st = document.getElementById('revStatus');
+  const fileEl = document.getElementById('revClipFile');
+  const localFile = fileEl.files && fileEl.files[0];
+  let payload;
+  if (localFile) {
+    st.textContent = 'Đang lấy mẫu khung hình 1 fps từ clip cục bộ...';
+    try {
+      const frames = await sampleLocalVideoFrames(localFile, 8);
+      payload = { frames_base64: frames, exclude_self: false, k: 5 };
+    } catch (err) {
+      st.textContent = err.message;
+      return;
+    }
+  } else {
+    const vid = document.getElementById('revClipVid').value;
+    const sMs = Math.max(0, Number(document.getElementById('revClipStart').value || 0) * 1000);
+    const eMs = Math.max(sMs + 1000, Number(document.getElementById('revClipEnd').value || 8) * 1000);
+    payload = {
+      vid, start_ms: sMs, end_ms: eMs,
+      exclude_self: document.getElementById('revExcludeSelf').checked,
+      k: 5,
+    };
+  }
+  st.textContent = 'Đang căn chỉnh chuỗi khung hình clip...';
+  const res = await fetch('/api/search/by-clip', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) { st.textContent = data.detail || 'Lỗi tìm clip'; return; }
+  st.textContent = `Đã căn chỉnh clip (${data.elapsed_ms} ms) · ${data.hits.length} đoạn.`;
+  renderResponse(data);
+};
+
+async function loadSegmentExplanation(vid, startMs, endMs) {
+  const box = document.getElementById('explainBox');
+  box.style.display = 'block';
+  box.textContent = `Đang trích hồ sơ bằng chứng cho ${vid} [${fmtMs(startMs)}–${fmtMs(endMs)})...`;
+  const res = await fetch('/api/explain-segment', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ vid, start_ms: startMs, end_ms: endMs, similar_k: 6 }),
+  });
+  const data = await res.json();
+  if (!res.ok) { box.textContent = data.detail || 'Lỗi trích giải thích đoạn'; return; }
+
+  const kwHtml = (data.keywords || []).map(k => `<span class="ev-tag">${escapeText(k)}</span>`).join('') || '<em>Chưa có từ khóa</em>';
+  const sugHtml = (data.suggested_queries || []).map(q =>
+    `<button type="button" class="secondary small" style="margin:2px 4px 2px 0" data-sug="${escapeText(q)}">${escapeText(q.slice(0, 68))}</button>`
+  ).join('');
+  const asrHtml = (data.asr_segments || []).map(a => `<div><code>[${fmtMs(a.start_ms)}–${fmtMs(a.end_ms)})</code> ${escapeText(a.text)}</div>`).join('') || '<em>Không có lời thoại</em>';
+  const ocrHtml = (data.ocr_lines || []).slice(0, 6).map(o => `<div><code>[${fmtMs(o.start_ms)}–${fmtMs(o.end_ms)})</code> <strong>${escapeText(o.text)}</strong></div>`).join('') || '<em>Không có chữ OCR</em>';
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <strong>Hồ sơ bằng chứng ngược · ${escapeText(data.vid)} [${fmtMs(data.start_ms)}–${fmtMs(data.end_ms)})</strong>
+      <button type="button" class="secondary small" id="closeExplainBtn">Đóng</button>
+    </div>
+    <div style="margin-bottom:6px"><strong>Từ khóa nổi bật:</strong> ${kwHtml}</div>
+    ${sugHtml ? `<div style="margin-bottom:6px"><strong>Truy vấn gợi ý:</strong><br/>${sugHtml}</div>` : ''}
+    <div class="ab-cols">
+      <div><strong>Lời thoại (ASR):</strong>${asrHtml}</div>
+      <div><strong>Chữ trên hình (OCR):</strong>${ocrHtml}</div>
+    </div>
+  `;
+  box.querySelector('#closeExplainBtn').onclick = () => { box.style.display = 'none'; };
+  box.querySelectorAll('[data-sug]').forEach(btn => {
+    btn.onclick = () => trySample(btn.getAttribute('data-sug'));
+  });
+  if (data.similar_frames && data.similar_frames.length) {
+    const sec = document.getElementById('similarSection');
+    const grid = document.getElementById('similarGrid');
+    grid.innerHTML = '';
+    data.similar_frames.forEach(it => {
+      const d = document.createElement('div');
+      d.innerHTML = `<img src="${it.thumb}" alt="${it.vid}"/><div><strong>${it.vid}</strong> · ${fmtMs(it.pts_ms)} (${it.cosine})</div>`;
+      d.onclick = () => playSegment(it.vid, Math.max(0, it.pts_ms - 2000), it.pts_ms + 4000, [it.pts_ms]);
+      grid.appendChild(d);
+    });
+    sec.style.display = 'block';
+  }
+}
+
+document.getElementById('explainActiveBtn').onclick = () => {
+  if (!activeSegment) {
+    document.getElementById('seekInfo').textContent = 'Hãy chọn và phát một đoạn trước khi xem giải thích.';
+    return;
+  }
+  loadSegmentExplanation(activeSegment.vid, activeSegment.startMs, activeSegment.endMs);
+};
+
+// --- PHASE 3: 2-TIER VIDEO DESCRIPTION & CHAPTERS ---
+document.getElementById('describeForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const vid = document.getElementById('descVidSel').value;
+  if (!vid) return;
+  const out = document.getElementById('descOutput');
+  const btn = document.getElementById('runDescBtn');
+  btn.disabled = true;
+  out.textContent = `Đang tổng hợp mô tả cảnh và phân chương cho ${vid}...`;
+  try {
+    const body = {
+      mode: document.getElementById('descModeSel').value,
+      vlm_endpoint: document.getElementById('descVlmUrl').value.trim() || null,
+      vlm_model: document.getElementById('descVlmModel').value.trim() || null,
+      force_refresh: document.getElementById('descForceRefresh').checked,
+    };
+    const res = await fetch(`/api/describe/${encodeURIComponent(vid)}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) { out.textContent = data.detail || 'Không tạo được mô tả video'; return; }
+
+    const sceneById = {};
+    (data.scenes || []).forEach(sc => { sceneById[sc.scene_id] = sc; });
+    const cacheTag = data.cached ? 'từ đệm' : `${data.elapsed_ms} ms`;
+
+    out.innerHTML = `
+      <div style="background:#fff;border:1px solid #d4e2e4;border-radius:6px;padding:8px 10px;margin-bottom:8px">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:4px">
+          <strong>${escapeText(data.vid)}</strong> · ${fmtMs(data.duration_ms)} · Chế độ: <code>${escapeText(data.mode_used)}</code> (<code>${escapeText(data.model_used)}</code>, ${cacheTag})
+        </div>
+        <div><strong>Tóm tắt (VI):</strong> ${escapeText(data.summary_vi)}</div>
+        <div style="color:var(--muted);margin-top:3px"><strong>Summary (EN):</strong> ${escapeText(data.summary_en)}</div>
+      </div>
+      <div id="descChaptersList"></div>
+    `;
+    const chBox = out.querySelector('#descChaptersList');
+    (data.chapters || []).forEach((ch, idx) => {
+      const det = document.createElement('details');
+      det.className = 'chap-item';
+      if (idx === 0) det.open = true;
+      const sum = document.createElement('summary');
+      sum.textContent = `${ch.title_vi} [${fmtMs(ch.start_ms)}–${fmtMs(ch.end_ms)})`;
+      det.appendChild(sum);
+
+      const metaDiv = document.createElement('div');
+      metaDiv.style.marginTop = '5px';
+      const playChBtn = document.createElement('button');
+      playChBtn.type = 'button';
+      playChBtn.className = 'small';
+      playChBtn.textContent = `Phát chương [${fmtMs(ch.start_ms)}–${fmtMs(ch.end_ms)})`;
+      playChBtn.onclick = () => playSegment(data.vid, ch.start_ms, ch.end_ms, [ch.start_ms]);
+      metaDiv.appendChild(playChBtn);
+      det.appendChild(metaDiv);
+
+      (ch.scene_ids || []).forEach(sid => {
+        const sc = sceneById[sid];
+        if (!sc) return;
+        const row = document.createElement('div');
+        row.className = 'scene-row';
+        const ents = (sc.entities || []).slice(0, 4).map(en => `<span class="ev-tag">${escapeText(en)}</span>`).join('');
+        row.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <strong>Cảnh #${sc.scene_id + 1} [${fmtMs(sc.start_ms)}–${fmtMs(sc.end_ms)})</strong>
+            <button type="button" class="secondary small" data-play-sc="1">Phát cảnh</button>
+          </div>
+          <div style="margin-top:3px">${escapeText(sc.caption_vi)}</div>
+          ${ents ? `<div style="margin-top:3px">${ents}</div>` : ''}
+        `;
+        row.querySelector('[data-play-sc]').onclick = () => playSegment(data.vid, sc.start_ms, sc.end_ms, [sc.start_ms]);
+        det.appendChild(row);
+      });
+      chBox.appendChild(det);
+    });
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;

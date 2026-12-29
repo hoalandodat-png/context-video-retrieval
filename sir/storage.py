@@ -62,12 +62,13 @@ class FrameRecord:
 @dataclass(frozen=True)
 class RawEvidenceRecord:
     vid: str
-    kind: str  # 'ASR' hoặc 'OCR'
+    kind: str  # 'ASR', 'OCR' hoặc 'CAPTION'
     start_ms: int
     end_ms: int
     raw_text: str
     conf: float = 1.0
     bbox: list[float] | None = None  # Lưu tọa độ tỉ lệ [0, 1] bền với cả video ngang/dọc
+    lang: str = ""  # Mã ngôn ngữ tùy chọn ('vi', 'en', 'mixed', '')
 
 
 @dataclass
@@ -244,7 +245,8 @@ def build_index_atomic(
 
     asr_records = indexable_asr_records(evidences)
     ocr_records = preprocess_ocr_records([e for e in evidences if e.kind == "OCR"])
-    all_evidences = asr_records + ocr_records
+    caption_records = [e for e in evidences if e.kind == "CAPTION" and tokenize_with_bigrams(e.raw_text)[0]]
+    all_evidences = asr_records + ocr_records + caption_records
 
     if asr_text_vectors is not None:
         if asr_text_vectors.shape[0] != len(asr_records):
@@ -315,7 +317,7 @@ def build_index_atomic(
                 CREATE TABLE evidence (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     vid TEXT NOT NULL REFERENCES videos(vid),
-                    kind TEXT NOT NULL CHECK(kind IN ('ASR', 'OCR')),
+                    kind TEXT NOT NULL CHECK(kind IN ('ASR', 'OCR', 'CAPTION')),
                     start_ms INTEGER NOT NULL,
                     end_ms INTEGER NOT NULL CHECK(end_ms > start_ms),
                     raw_text TEXT NOT NULL,
@@ -323,7 +325,21 @@ def build_index_atomic(
                     tokens_ascii TEXT NOT NULL,
                     bbox_json TEXT,
                     conf REAL NOT NULL,
-                    window_coverage INTEGER NOT NULL DEFAULT 1
+                    window_coverage INTEGER NOT NULL DEFAULT 1,
+                    lang TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE scene_captions (
+                    scene_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    vid TEXT NOT NULL REFERENCES videos(vid),
+                    start_ms INTEGER NOT NULL,
+                    end_ms INTEGER NOT NULL CHECK(end_ms > start_ms),
+                    caption_vi TEXT NOT NULL,
+                    caption_en TEXT NOT NULL DEFAULT '',
+                    actions_json TEXT NOT NULL DEFAULT '[]',
+                    entities_json TEXT NOT NULL DEFAULT '[]',
+                    source TEXT NOT NULL DEFAULT 'extractive',
+                    model_id TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE VIRTUAL TABLE evidence_fts USING fts5(
@@ -385,9 +401,10 @@ def build_index_atomic(
                     )
                     total_windows += 1
 
-            # Ghi bằng chứng ASR + OCR (không cắt vụn đoạn ASR tại biên cửa sổ; lưu số cửa sổ giao nhau để chuẩn hóa điểm)
+            # Ghi bằng chứng ASR + OCR + CAPTION (lưu số cửa sổ giao nhau và ngôn ngữ từng đoạn)
             asr_evidence_ids: list[int] = []
             ocr_count = 0
+            caption_count = 0
             for ev in all_evidences:
                 tok_nfc, tok_ascii = tokenize_with_bigrams(ev.raw_text)
                 if not tok_nfc:
@@ -402,8 +419,8 @@ def build_index_atomic(
                 bbox_str = json.dumps(ev.bbox) if ev.bbox is not None else None
                 cur = conn.execute(
                     """
-                    INSERT INTO evidence(vid, kind, start_ms, end_ms, raw_text, tokens_nfc, tokens_ascii, bbox_json, conf, window_coverage)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO evidence(vid, kind, start_ms, end_ms, raw_text, tokens_nfc, tokens_ascii, bbox_json, conf, window_coverage, lang)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         ev.vid,
@@ -416,6 +433,7 @@ def build_index_atomic(
                         bbox_str,
                         ev.conf,
                         cov,
+                        ev.lang or "",
                     ),
                 )
                 ev_id = int(cur.lastrowid)
@@ -425,8 +443,10 @@ def build_index_atomic(
                 )
                 if ev.kind == "ASR":
                     asr_evidence_ids.append(ev_id)
-                else:
+                elif ev.kind == "OCR":
                     ocr_count += 1
+                else:
+                    caption_count += 1
 
             conn.commit()
         finally:

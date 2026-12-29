@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 SplitName = Literal["dev", "test", "ext"]
 QueryKind = Literal["image", "speech", "ocr", "order", "none"]
-EvidenceKind = Literal["image", "ASR", "OCR", "ASR_SEM", "ASR+SEM"]
+QueryLanguage = Literal["vi", "en", "mixed"]
+EvidenceKind = Literal["image", "ASR", "OCR", "ASR_SEM", "ASR+SEM", "CAPTION"]
 DiagnosticReason = Literal[
     "ok",
     "no_candidates",
@@ -243,6 +244,7 @@ class SearchResponse(BaseModel):
     clauses: list[str] = Field(default_factory=list)
     restored_clauses: list[str] = Field(default_factory=list)
     diacritics_status: Literal["disabled", "skipped", "unavailable", "unchanged", "restored"] = "disabled"
+    query_language: QueryLanguage = "vi"
     pre_gate_top_videos: list[str] = Field(default_factory=list)
     diagnostic_reason: DiagnosticReason = "ok"
     hits: list[SearchHit] = Field(default_factory=list)
@@ -274,12 +276,14 @@ class ABCompareResponse(BaseModel):
 
 
 class RefineRequest(BaseModel):
-    """Truy vấn lọc tiếp lượt 2 kết hợp chọn khung mẫu dương/âm theo Rocchio (`POST /api/refine`)."""
+    """Truy vấn lọc tiếp lượt 2 kết hợp phản hồi Rocchio và neo ảnh + chữ (`POST /api/refine`)."""
 
     base_query: str = Field(..., min_length=1, max_length=500)
     followup_query: str = Field(default="", max_length=500)
     positive_frame_ids: list[int] = Field(default_factory=list)
     negative_frame_ids: list[int] = Field(default_factory=list)
+    anchor_image_base64: str | None = None
+    image_weight: float = Field(default=0.55, ge=0.0, le=1.0)
     restrict_vids: list[str] = Field(default_factory=list)
     k: int = Field(default=5, ge=1, le=20)
 
@@ -300,3 +304,135 @@ class SimilarFrameHit(BaseModel):
     pts_ms: int
     cosine: float
     thumb: str
+
+
+class ImageSearchRequest(BaseModel):
+    """Truy vấn ngược bằng ảnh ngoài hoặc khung neo, tùy chọn kết hợp mô tả chữ (`POST /api/search/by-image`)."""
+
+    image_base64: str | None = None
+    frame_id: int | None = Field(default=None, ge=0)
+    text_modifier: str = Field(default="", max_length=500)
+    ocr_text: str = Field(default="", max_length=300)
+    image_weight: float = Field(default=0.75, ge=0.0, le=1.0)
+    restrict_vids: list[str] = Field(default_factory=list)
+    exclude_same_window_ms: int = Field(default=0, ge=0, le=60000)
+    k: int = Field(default=5, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _require_image_source(self) -> "ImageSearchRequest":
+        has_b64 = bool(self.image_base64 and self.image_base64.strip())
+        if not has_b64 and self.frame_id is None:
+            raise ValueError("Cần cung cấp image_base64 hoặc frame_id")
+        return self
+
+
+class ClipSearchRequest(BaseModel):
+    """Truy vấn ngược bằng đoạn video nội bộ hoặc chuỗi khung mẫu 1 fps (`POST /api/search/by-clip`)."""
+
+    vid: str | None = None
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, gt=0)
+    frames_base64: list[str] = Field(default_factory=list)
+    restrict_vids: list[str] = Field(default_factory=list)
+    exclude_self: bool = True
+    k: int = Field(default=5, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _validate_clip_source(self) -> "ClipSearchRequest":
+        has_internal = self.vid is not None and self.start_ms is not None and self.end_ms is not None
+        has_frames = len(self.frames_base64) >= 1
+        if not has_internal and not has_frames:
+            raise ValueError("Cần cung cấp (vid, start_ms, end_ms) hoặc frames_base64")
+        if has_internal and self.start_ms is not None and self.end_ms is not None:
+            if self.start_ms >= self.end_ms:
+                raise ValueError("start_ms phải nhỏ hơn end_ms")
+        if len(self.frames_base64) > 30:
+            raise ValueError("Tối đa 30 khung hình mẫu mỗi lần tìm clip")
+        return self
+
+
+class SegmentExplainRequest(BaseModel):
+    """Yêu cầu trích xuất hồ sơ bằng chứng cho một đoạn video (`POST /api/explain-segment`)."""
+
+    vid: str = Field(..., min_length=1)
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., gt=0)
+    similar_k: int = Field(default=6, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _validate_span(self) -> "SegmentExplainRequest":
+        if self.start_ms >= self.end_ms:
+            raise ValueError("start_ms phải nhỏ hơn end_ms")
+        return self
+
+
+class SceneCaptionRecord(BaseModel):
+    """Mô tả có cấu trúc cho một cảnh video."""
+
+    scene_id: int = Field(..., ge=0)
+    vid: str
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., gt=0)
+    caption_vi: str
+    caption_en: str = ""
+    actions: list[str] = Field(default_factory=list)
+    entities: list[str] = Field(default_factory=list)
+    asr_text: str = ""
+    ocr_text: str = ""
+    source: Literal["extractive", "vlm"] = "extractive"
+    keyframe_thumbs: list[str] = Field(default_factory=list)
+
+
+class VideoChapter(BaseModel):
+    """Chương gom nhóm các cảnh liên quan theo trục thời gian."""
+
+    chapter_index: int = Field(..., ge=1)
+    title_vi: str
+    title_en: str = ""
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., gt=0)
+    summary_vi: str = ""
+    summary_en: str = ""
+    scene_ids: list[int] = Field(default_factory=list)
+
+
+class SegmentExplanation(BaseModel):
+    """Hồ sơ bằng chứng ngược cho một khoảng `[start_ms, end_ms)`."""
+
+    index: str
+    vid: str
+    start_ms: int
+    end_ms: int
+    shots: list[dict[str, int]] = Field(default_factory=list)
+    asr_segments: list[dict[str, object]] = Field(default_factory=list)
+    ocr_lines: list[dict[str, object]] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+    suggested_queries: list[str] = Field(default_factory=list)
+    similar_frames: list[SimilarFrameHit] = Field(default_factory=list)
+    scene_captions: list[SceneCaptionRecord] = Field(default_factory=list)
+
+
+class DescribeVideoRequest(BaseModel):
+    """Yêu cầu sinh mô tả cảnh và phân chương cho một video (`POST /api/describe/{vid}`)."""
+
+    mode: Literal["auto", "extractive", "vlm"] = "auto"
+    vlm_endpoint: str | None = None
+    vlm_model: str | None = None
+    force_refresh: bool = False
+    max_scenes: int = Field(default=24, ge=1, le=200)
+
+
+class VideoDescriptionResponse(BaseModel):
+    """Kết quả mô tả 2 tầng (cảnh + chương + tóm tắt toàn video)."""
+
+    index: str
+    vid: str
+    duration_ms: int
+    mode_used: Literal["extractive", "vlm"]
+    model_used: str
+    cached: bool = False
+    summary_vi: str
+    summary_en: str = ""
+    chapters: list[VideoChapter] = Field(default_factory=list)
+    scenes: list[SceneCaptionRecord] = Field(default_factory=list)
+    elapsed_ms: float = 0.0

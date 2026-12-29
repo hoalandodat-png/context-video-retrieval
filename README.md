@@ -48,10 +48,11 @@ Recording manifests (`data/dev.csv`, `data/test.csv`), the browser labeler (`pyt
 
 ### Online retrieval (`sir.search`)
 
-1. **Clause splitting and diacritic restoration:** Queries split across 5 Vietnamese temporal patterns (`sau khi`, `trước khi`, `rồi / sau đó / tiếp theo`) into `k >= 1` ordered clauses before diacritic restoration so ASCII connectors remain intact. Unaccented clauses pass through an offline `Claví vi-VN v3` character BiLSTM (`sir.diacritics`), corrected by corpus bigram consensus when at least two indexed lines agree.
-2. **Sliding-window fusion and reranking:** 8-second windows (4-second stride) combine frame cosine, FTS5 `ASR` and `OCR` (with a `±4s` neighbor halo at `0.35`, `window_coverage` normalization, and multi-card subtitle chaining), and semantic `ASR_SEM`. `D1` reranks single-event candidates with a 10-feature L2-regularized pairwise linear model (`sir.reranker`, `scripts/train_reranker.py`).
+1. **Clause splitting, bilingual routing, and diacritic restoration:** Queries detect language (`vi`, `en`, or `mixed` in `sir.bilingual`) and split across both 5 Vietnamese temporal patterns (`sau khi`, `trước khi`, `rồi / sau đó / tiếp theo`) and English temporal patterns (`after`, `before`, `then`, `followed by`) into `k >= 1` ordered clauses before diacritic restoration. English clauses bypass `Claví vi-VN v3`, while mixed VI–EN queries keep English tokens untouched and restore only Vietnamese words.
+2. **Sliding-window fusion and reranking:** 8-second windows (4-second stride) combine frame cosine (`SigLIP 2`, natively bilingual), FTS5 `ASR` and `OCR` (with a `±4s` neighbor halo at `0.35`, `window_coverage` normalization, multi-card subtitle chaining, and an offline EN-to-VI glossary/MT bridge for English queries), and semantic `ASR_SEM`. `D1` reranks single-event candidates with a 10-feature L2-regularized pairwise linear model (`sir.reranker`, `scripts/train_reranker.py`).
 3. **Temporal ordering and boundary refinement:** Multi-clause queries (`k >= 2`) link in `O(k·T)` via monotone-queue dynamic programming with a `30,000 ms` gap ceiling. Boundaries refine at 1-second resolution clamped to `PySceneDetect` cuts while grouping consecutive shots sharing a visual caption (`SCENE_OCR`).
-4. **Abstention gate (`D1`):** Candidates failing code/number verification (`missing_number_token`, covering digits and spoken Vietnamese compound numbers `>= 10`), temporal ordering (`excluded_by_ordering`), or minimum confidence floors return `status="no_match"`. `VR@5` is recorded before the gate.
+4. **Abstention gate (`D1`):** Candidates failing code/number verification (`missing_number_token`, covering digits plus compound spoken numbers `>= 10` in both Vietnamese and English, checked strictly against `ASR`/`OCR` and never `CAPTION`), temporal ordering (`excluded_by_ordering`), or minimum confidence floors return `status="no_match"`. `VR@5` is recorded before the gate.
+5. **Reverse retrieval and 2-tier descriptions (`sir.reverse`, `sir.describe`):** Supports searching by external image or frame anchor with optional text modifiers (`POST /api/search/by-image`), ordered sequence alignment for short clips (`POST /api/search/by-clip`), reverse segment explanation (`POST /api/explain-segment`), and 2-tier scene captioning + chaptering (`POST /api/describe/{vid}`, extractive 0-VRAM default or local Ollama/OpenAI-compatible VLM via contact sheets, cached in a sidecar SQLite database).
 
 ### External Google Drive media cache (`sir.drive_media`)
 
@@ -132,7 +133,11 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency t
 - `POST /api/quick-benchmark`: run `A1..D1` (`?full=true&no_diacritics=true`, plus `&unseen=true` on `ext-vn-24` for `PUB37–PUB72`).
 - `GET /api/corpus`: inspect indexed `PySceneDetect` shots, `PhoWhisper` segments, and `VietOCR` lines per video.
 - `GET /api/similar/{frame_id}`: nearest-neighbor frame lookup over `mmap` vectors.
-- `POST /api/refine`: multi-turn refinement with positive/negative frame Rocchio feedback.
+- `POST /api/search/by-image`: reverse search from an uploaded image or anchor frame with optional composed text modifier and OCR hint.
+- `POST /api/search/by-clip`: ordered temporal sequence alignment from an internal segment or sampled 1 fps clip frames.
+- `POST /api/explain-segment`: reverse evidence summary (shots, ASR, OCR, keywords, suggested queries, similar scenes) for any `[start_ms, end_ms)`.
+- `POST /api/describe/{vid}` / `GET /api/describe/{vid}`: 2-tier scene captions, chapters, and video summary (extractive or local VLM HTTP, cached in sidecar SQLite).
+- `POST /api/refine`: multi-turn refinement with positive/negative frame Rocchio feedback and optional composed anchor image.
 - `GET /media/{vid}`: `HTTP 206 Partial Content` (`416` on out-of-range) MP4 streaming from local or Drive-cached media.
 
 ## Repository Layout

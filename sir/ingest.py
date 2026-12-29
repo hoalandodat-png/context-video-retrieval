@@ -340,6 +340,7 @@ def load_evidence_jsonl(jsonl_path: Path, expected_kind: str | None = None) -> l
                 raw_text=str(obj["text"]),
                 conf=float(obj.get("conf", 1.0)),
                 bbox=obj.get("bbox"),
+                lang=str(obj.get("lang", "")),
             )
         )
     return out
@@ -358,8 +359,9 @@ def main() -> None:
     parser.add_argument("--ocr-stride", type=int, default=2, help="Bước khung quét OCR (mặc định 2 = mỗi 2s cho thẻ 3-6s)")
     parser.add_argument("--fps", type=float, default=1.0, help="Mật độ lấy mẫu ảnh/giây (mặc định 1.0)")
     parser.add_argument("--encoder", default=SIGLIP2_MODEL_ID, help="Checkpoint mã hóa ảnh")
-    parser.add_argument("--asr-model", default=PHOWHISPER_CT2_MODEL_ID, help="Checkpoint nhận dạng lời Việt (PhoWhisper CT2)")
-    parser.add_argument("--hybrid-text-encoder", default="", help="Checkpoint nhúng câu Việt Hybrid ASR")
+    parser.add_argument("--asr-model", default=PHOWHISPER_CT2_MODEL_ID, help="Checkpoint nhận dạng lời nói (PhoWhisper CT2 hoặc Whisper đa ngôn ngữ)")
+    parser.add_argument("--asr-lang", default="vi", help="Ngôn ngữ ASR ('vi', 'en' hoặc 'auto' nhận diện theo từng đoạn VAD)")
+    parser.add_argument("--hybrid-text-encoder", default="", help="Checkpoint nhúng câu (Việt hoặc đa ngôn ngữ như BAAI/bge-m3, intfloat/multilingual-e5-base)")
     parser.add_argument("--mock", action="store_true", help="Chạy chế độ giả lập tất định trên CPU để kiểm luồng")
     args = parser.parse_args()
 
@@ -458,7 +460,9 @@ def main() -> None:
                 for v in need_vids:
                     has_aud, aud_offset, wav_file = audio_meta[v.vid]
                     if has_aud and wav_file.is_file():
-                        new_recs = transcriber.transcribe_wav(wav_file, v.vid, aud_offset)
+                        new_recs = transcriber.transcribe_wav(
+                            wav_file, v.vid, aud_offset, language=args.asr_lang
+                        )
                         for nr in new_recs:
                             f_asr.write(
                                 json.dumps(
@@ -469,6 +473,7 @@ def main() -> None:
                                         "end_ms": nr.end_ms,
                                         "text": nr.raw_text,
                                         "conf": nr.conf,
+                                        "lang": nr.lang,
                                     },
                                     ensure_ascii=False,
                                 )

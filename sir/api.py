@@ -16,12 +16,19 @@ from sir import __version__
 from sir.contracts import (
     ABCompareRequest,
     ABCompareResponse,
+    ClipSearchRequest,
+    DescribeVideoRequest,
     ExperimentConfig,
+    ImageSearchRequest,
     RefineRequest,
     SearchRequest,
     SearchResponse,
+    SegmentExplainRequest,
+    SegmentExplanation,
     SimilarFrameHit,
+    VideoDescriptionResponse,
 )
+from sir.describe import CaptionCacheStore, default_caption_cache_path, describe_video
 from sir.drive_media import (
     DriveMediaError,
     ensure_thumbs_archive_cached,
@@ -38,6 +45,7 @@ from sir.encoders import (
     VietnameseTextEncoder,
 )
 from sir.evaluate import ABLATION_CONFIG_IDS, aggregate_scores, load_labels_jsonl, score_single_query
+from sir.reverse import explain_segment, search_by_clip, search_by_image
 from sir.search import (
     apply_sandbox_overrides,
     compare_configs_ab,
@@ -407,6 +415,8 @@ def create_app(
                     {"label": "8. Nhật thực", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
                     {"label": "9. Bảo tàng", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
                     {"label": "10. Lễ hội", "query": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh giữa đường dưới bóng cây"},
+                    {"label": "11. English (Washing hands)", "query": "washing hands with soap and water"},
+                    {"label": "12. English (Solar eclipse)", "query": "solar eclipse crescent in the sky"},
                 ])
             return examples
         if store.version.startswith("public-vn"):
@@ -566,13 +576,88 @@ def create_app(
         store = runtime.ensure_ready()
         if runtime.image_encoder is None:
             raise HTTPException(status_code=503, detail="Bộ mã hóa truy vấn chưa sẵn sàng")
-        return refine_session_search(
-            store,
-            req,
-            runtime.default_config,
-            image_encoder=runtime.image_encoder,
-            text_encoder=runtime.text_encoder,
-        )
+        try:
+            return refine_session_search(
+                store,
+                req,
+                runtime.default_config,
+                image_encoder=runtime.image_encoder,
+                text_encoder=runtime.text_encoder,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/search/by-image", response_model=SearchResponse)
+    def api_search_by_image(req: ImageSearchRequest) -> SearchResponse:
+        store = runtime.ensure_ready()
+        if runtime.image_encoder is None:
+            raise HTTPException(status_code=503, detail="Bộ mã hóa hình ảnh chưa sẵn sàng")
+        try:
+            return search_by_image(
+                store,
+                req,
+                runtime.default_config,
+                image_encoder=runtime.image_encoder,
+                text_encoder=runtime.text_encoder,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.post("/api/search/by-clip", response_model=SearchResponse)
+    def api_search_by_clip(req: ClipSearchRequest) -> SearchResponse:
+        store = runtime.ensure_ready()
+        try:
+            return search_by_clip(
+                store,
+                req,
+                runtime.default_config,
+                image_encoder=runtime.image_encoder,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.post("/api/explain-segment", response_model=SegmentExplanation)
+    def api_explain_segment(req: SegmentExplainRequest) -> SegmentExplanation:
+        store = runtime.ensure_ready()
+        try:
+            cache = CaptionCacheStore(default_caption_cache_path(store.version))
+            cached_scenes = cache.load_scenes(req.vid)
+            return explain_segment(store, req, cached_captions=cached_scenes)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/describe/{vid}", response_model=VideoDescriptionResponse)
+    def api_describe_video(vid: str, req: DescribeVideoRequest | None = None) -> VideoDescriptionResponse:
+        store = runtime.ensure_ready()
+        effective_req = req or DescribeVideoRequest()
+        try:
+            return describe_video(
+                store,
+                vid,
+                effective_req,
+                project_root=project_root,
+                data_root=runtime.data_root,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.get("/api/describe/{vid}", response_model=VideoDescriptionResponse)
+    def api_describe_video_get(vid: str, mode: str = "auto") -> VideoDescriptionResponse:
+        if mode not in ("auto", "extractive", "vlm"):
+            raise HTTPException(status_code=422, detail=f"Chế độ mô tả không hợp lệ: '{mode}'")
+        return api_describe_video(vid, DescribeVideoRequest(mode=mode))  # type: ignore[arg-type]
 
     @api.get("/thumb/{version}/{rel_path:path}")
     def serve_thumb(version: str, rel_path: str) -> FileResponse:

@@ -6,10 +6,12 @@ Các thư viện nặng (`torch`, `transformers`, `silero_vad`, `scenedetect`) c
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 import hashlib
+import io
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -31,6 +33,26 @@ def l2_normalize_rows(mat: np.ndarray) -> np.ndarray:
         return (arr / max(norm, 1e-12)).astype(np.float32)
     norms = np.linalg.norm(arr, axis=1, keepdims=True)
     return (arr / np.maximum(norms, 1e-12)).astype(np.float32)
+
+
+def decode_base64_image(data: str, *, max_bytes: int = 10 * 1024 * 1024) -> Any:
+    """Giải mã ảnh base64 (hỗ trợ cả chuỗi thuần và `data:image/...;base64,...`) thành ảnh PIL RGB."""
+    from PIL import Image
+
+    raw_str = data.strip()
+    if "," in raw_str and raw_str.lower().startswith("data:image"):
+        raw_str = raw_str.split(",", 1)[1].strip()
+    try:
+        blob = base64.b64decode(raw_str, validate=True)
+    except Exception as exc:
+        raise ValueError(f"Chuỗi base64 ảnh không hợp lệ: {exc}") from exc
+    if not blob or len(blob) > max_bytes:
+        raise ValueError(f"Kích thước ảnh vượt giới hạn cho phép (<= {max_bytes // (1024 * 1024)} MB)")
+    try:
+        with Image.open(io.BytesIO(blob)) as im:
+            return im.convert("RGB").copy()
+    except Exception as exc:
+        raise ValueError(f"Không đọc được định dạng ảnh đầu vào: {exc}") from exc
 
 
 class QueryEncoderProtocol(Protocol):
@@ -105,23 +127,32 @@ class Siglip2Encoder:
             raise RuntimeError(f"SigLIP 2 trả chiều {arr.shape[-1]} != 768")
         return l2_normalize_rows(arr)
 
+    def encode_pil_images(self, images: list[Any], batch_size: int = 16) -> np.ndarray:
+        torch = self._torch
+        if not images:
+            return np.zeros((0, 768), dtype=np.float32)
+        chunks: list[np.ndarray] = []
+        for start in range(0, len(images), batch_size):
+            batch_imgs = [im.convert("RGB") for im in images[start : start + batch_size]]
+            inputs = self.processor(images=batch_imgs, return_tensors="pt")
+            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+            with torch.no_grad():
+                feats = self.model.get_image_features(**inputs)
+            arr = feats.detach().cpu().numpy().astype(np.float32)
+            if arr.shape[-1] != 768:
+                raise RuntimeError(f"SigLIP 2 image features chiều {arr.shape[-1]} != 768")
+            chunks.append(l2_normalize_rows(arr))
+        return np.vstack(chunks)
+
     def encode_images(self, image_paths: list[Path], batch_size: int = 32) -> np.ndarray:
         from PIL import Image
 
-        torch = self._torch
         chunks: list[np.ndarray] = []
         for start in range(0, len(image_paths), batch_size):
             batch_files = image_paths[start : start + batch_size]
             pil_imgs = [Image.open(p).convert("RGB") for p in batch_files]
             try:
-                inputs = self.processor(images=pil_imgs, return_tensors="pt")
-                inputs = {k: v.to(self.device) for k, v in inputs.items()}
-                with torch.no_grad():
-                    feats = self.model.get_image_features(**inputs)
-                arr = feats.detach().cpu().numpy().astype(np.float32)
-                if arr.shape[-1] != 768:
-                    raise RuntimeError(f"SigLIP 2 image features chiều {arr.shape[-1]} != 768")
-                chunks.append(l2_normalize_rows(arr))
+                chunks.append(self.encode_pil_images(pil_imgs, batch_size=batch_size))
             finally:
                 for im in pil_imgs:
                     im.close()
@@ -153,13 +184,16 @@ class VietnameseTextEncoder:
     def dim(self) -> int:
         return self._dim
 
-    def encode_texts(self, texts: list[str], batch_size: int = 32) -> np.ndarray:
+    def encode_texts(
+        self, texts: list[str], batch_size: int = 32, *, is_query: bool = False
+    ) -> np.ndarray:
         torch = self._torch
         if not texts:
             return np.zeros((0, self._dim), dtype=np.float32)
+        e5_prefix = ("query: " if is_query else "passage: ") if "e5" in self._model_id.lower() else ""
         out: list[np.ndarray] = []
         for i in range(0, len(texts), batch_size):
-            batch = [normalize_nfc_lower(t) for t in texts[i : i + batch_size]]
+            batch = [f"{e5_prefix}{normalize_nfc_lower(t)}" for t in texts[i : i + batch_size]]
             encoded = self.tokenizer(
                 batch,
                 padding=True,
@@ -319,7 +353,12 @@ class SileroPhoWhisperTranscriber:
         self.model.eval()
 
     def transcribe_wav(
-        self, wav_path: Path, vid: str, audio_stream_start_ms: int = 0
+        self,
+        wav_path: Path,
+        vid: str,
+        audio_stream_start_ms: int = 0,
+        *,
+        language: str | None = "vi",
     ) -> list[RawEvidenceRecord]:
         torch = self._torch
         audio = read_wav_mono_16k_float32(wav_path)
@@ -347,6 +386,7 @@ class SileroPhoWhisperTranscriber:
             audio_stream_start_ms=audio_stream_start_ms,
         )
 
+        lang_arg = None if (language is None or language.strip().lower() == "auto") else language.strip().lower()
         records: list[RawEvidenceRecord] = []
         for ch in vad_chunks:
             local_s = max(0, ch.start_ms - audio_stream_start_ms)
@@ -362,15 +402,18 @@ class SileroPhoWhisperTranscriber:
             if 1e-4 < peak < 0.25:
                 segment = np.clip(segment * (0.5 / peak), -1.0, 1.0).astype(np.float32)
 
+            detected_lang = lang_arg or ""
             if self._backend == "ct2" and self._ct2_model is not None:
-                segs, _ = self._ct2_model.transcribe(
+                segs, info = self._ct2_model.transcribe(
                     segment,
-                    language="vi",
+                    language=lang_arg,
                     beam_size=3,
                     condition_on_previous_text=False,
                     vad_filter=False,
                 )
                 text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+                if not detected_lang and getattr(info, "language", None):
+                    detected_lang = str(info.language)
             else:
                 inputs = self.processor(
                     segment,
@@ -384,15 +427,16 @@ class SileroPhoWhisperTranscriber:
                     if "attention_mask" in inputs
                     else None
                 )
+                gen_kwargs: dict[str, Any] = {
+                    "attention_mask": attn_mask,
+                    "task": "transcribe",
+                    "num_beams": 3,
+                    "max_new_tokens": 128,
+                }
+                if lang_arg:
+                    gen_kwargs["language"] = lang_arg
                 with torch.no_grad():
-                    pred_ids = self.model.generate(
-                        input_features,
-                        attention_mask=attn_mask,
-                        language="vi",
-                        task="transcribe",
-                        num_beams=3,
-                        max_new_tokens=128,
-                    )
+                    pred_ids = self.model.generate(input_features, **gen_kwargs)
                 text = self.processor.batch_decode(pred_ids, skip_special_tokens=True)[0].strip()
 
             if text:
@@ -403,6 +447,7 @@ class SileroPhoWhisperTranscriber:
                         start_ms=ch.start_ms,
                         end_ms=ch.end_ms,
                         raw_text=text,
+                        lang=detected_lang,
                     )
                 )
         return records
@@ -569,7 +614,28 @@ class DeterministicBagEncoder:
             vec[0] = 1.0
         return l2_normalize_rows(vec)
 
-    def encode_texts(self, texts: list[str]) -> np.ndarray:
+    def encode_texts(self, texts: list[str], *, is_query: bool = False) -> np.ndarray:
         if not texts:
             return np.zeros((0, self._dim), dtype=np.float32)
         return np.vstack([self.encode_query(t) for t in texts])
+
+    def encode_pil_images(self, images: list[Any], batch_size: int = 16) -> np.ndarray:
+        """Mã hóa ảnh PIL tất định theo 3 dải kênh màu R/G/B và lưới không gian phục vụ kiểm thử CPU."""
+        if not images:
+            return np.zeros((0, self._dim), dtype=np.float32)
+        rows: list[np.ndarray] = []
+        band = max(1, self._dim // 3)
+        for im in images:
+            arr = np.asarray(im.convert("RGB").resize((8, 8)), dtype=np.float32)  # (8, 8, 3)
+            norm = (arr - 127.5) / 127.5
+            vec = np.zeros(self._dim, dtype=np.float32)
+            for ch in range(3):
+                ch_flat = norm[:, :, ch].reshape(-1)
+                offset = ch * band
+                width = (self._dim - offset) if ch == 2 else band
+                for i, val in enumerate(ch_flat):
+                    vec[offset + (i % width)] += float(val)
+            if float(np.linalg.norm(vec)) < 1e-8:
+                vec[0] = 1.0
+            rows.append(l2_normalize_rows(vec))
+        return np.vstack(rows)

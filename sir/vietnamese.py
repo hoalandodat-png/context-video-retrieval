@@ -14,6 +14,13 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from sir.bilingual import (
+    detect_query_language,
+    english_cues,
+    extract_english_spoken_numbers,
+    parse_english_ordered_clauses,
+)
+
 
 TOKENIZER_ID = "vi-syllable-bigram-v2"
 
@@ -289,10 +296,11 @@ def _extract_spoken_compound_numbers(text: str) -> set[str]:
 
 
 def extract_number_or_code_tokens(query: str) -> list[str]:
-    """Giữ nguyên thứ tự và số lần lặp trong mã có gạch nối (9-1-1 khác 1-9-1) và chuẩn hóa số đếm ghép tiếng Việt."""
+    """Giữ nguyên thứ tự mã có gạch nối và chuẩn hóa số đếm ghép tiếng Việt & tiếng Anh."""
     norm = fold_vietnamese_ascii(query)
     tokens = {m.group(0) for m in _NUMBER_CODE_RE.finditer(norm)}
     tokens.update(_extract_spoken_compound_numbers(query))
+    tokens.update(extract_english_spoken_numbers(query))
     return sorted(tokens)
 
 
@@ -417,6 +425,11 @@ def parse_ordered_clauses(query: str) -> list[str]:
     if len(parts) >= 2:
         return parts
 
+    # Mẫu song ngữ tiếng Anh ("After A, B", "Before B, A", "A then B", "A followed by B")
+    en_parts = parse_english_ordered_clauses(raw)
+    if en_parts and len(en_parts) >= 2:
+        return en_parts
+
     return [_clean_clause(raw)]
 
 
@@ -453,8 +466,14 @@ def infer_query_context_weights(
     has_quotes_or_codes = has_quotes or has_upper or has_numbers
 
     plain = is_unaccented(query)
-    has_speech = bool(tok_set & (_ASCII_SPEECH if plain else SPEECH_CUE_WORDS))
-    has_ocr = bool(tok_set & (_ASCII_OCR if plain else OCR_CUE_WORDS)) or has_quotes or has_upper
+    lang = detect_query_language(query)
+    en_speech, en_ocr = english_cues({fold_vietnamese_ascii(t) for t in tok_set})
+    if lang == "en":
+        has_speech = en_speech
+        has_ocr = en_ocr or has_quotes or has_upper
+    else:
+        has_speech = bool(tok_set & (_ASCII_SPEECH if plain else SPEECH_CUE_WORDS)) or en_speech
+        has_ocr = bool(tok_set & (_ASCII_OCR if plain else OCR_CUE_WORDS)) or has_quotes or has_upper or en_ocr
 
     if has_ocr and not has_speech:
         return QueryContextProfile(

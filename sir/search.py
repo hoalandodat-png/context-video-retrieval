@@ -37,8 +37,14 @@ from sir.contracts import (
     SimilarFrameHit,
     StageTimings,
 )
+from sir.bilingual import detect_query_language, translate_en_to_vi_offline
 from sir.diacritics import restore_clauses
-from sir.encoders import QueryEncoderProtocol, TextSemanticEncoderProtocol, l2_normalize_rows
+from sir.encoders import (
+    QueryEncoderProtocol,
+    TextSemanticEncoderProtocol,
+    decode_base64_image,
+    l2_normalize_rows,
+)
 from sir.reranker import build_candidate_feature_vector, get_cached_reranker
 from sir.storage import IndexStore, WindowSpec
 from sir.visual_scenes import CaptionSpans, VisualScene, visual_scenes
@@ -339,6 +345,7 @@ def _score_clause_windows(
     restrict_vids: set[str] | None = None,
     timings_acc: list[float] | None = None,  # [image_ms, fts5_ms, hybrid_ms]
     encoder_clause: str | None = None,
+    text_encoder_clause: str | None = None,
     adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
     caption_spans: dict[str, CaptionSpans] | None = None,
 ) -> tuple[dict[int, WindowCandidate], dict[int, float], dict[str, float]]:
@@ -610,7 +617,12 @@ def _score_clause_windows(
         and store.text_vectors.shape[0] > 0
         and text_encoder is not None
     ):
-        tq = l2_normalize_rows(text_encoder.encode_texts([encoder_clause or clause])[0])
+        sem_text = text_encoder_clause or encoder_clause or clause
+        try:
+            enc_q = text_encoder.encode_texts([sem_text], is_query=True)[0]  # type: ignore[call-arg]
+        except TypeError:
+            enc_q = text_encoder.encode_texts([sem_text])[0]
+        tq = l2_normalize_rows(enc_q)
         tsims = np.asarray(store.text_vectors @ tq, dtype=np.float32)
         # Đo độ nổi bật tương đối thay vì coi cosine ngữ nghĩa là độ phủ từ khoá.
         sem_med = float(np.median(tsims))
@@ -1166,25 +1178,30 @@ def search_index(
     t0 = time.perf_counter()
 
     t_parse0 = time.perf_counter()
+    query_lang = detect_query_language(query)
     clauses = parse_ordered_clauses(query) if cfg.enable_temporal_dp else [query.strip()]
     is_multi_event = len(clauses) >= 2 and cfg.enable_temporal_dp
     parse_ms = (time.perf_counter() - t_parse0) * 1000.0
 
     # Tách thứ tự theo câu gốc trước khi dự đoán dấu (ví dụ "roi" có thể thành "rơi").
-    # FTS, kiểm tra mã và bằng chứng luôn dựa trên từ người dùng nhập.
+    # Với câu tiếng Anh thuần, bỏ qua Claví; với câu pha Việt–Anh, chỉ thêm dấu phần tiếng Việt.
     t_restore = time.perf_counter()
     semantic_clauses, status = clauses, "disabled"
     if cfg.restore_diacritics:
-        device = getattr(image_encoder, "device", None) or getattr(text_encoder, "device", None)
-        kinds = tuple(k for k, enabled in (("ASR", cfg.enable_asr), ("OCR", cfg.enable_ocr)) if enabled)
-        semantic_clauses, status = restore_clauses(
-            clauses, device, store=store, kinds=kinds, restrict_vids=restrict_vids,
-        )
+        if query_lang == "en":
+            status = "skipped"
+        else:
+            device = getattr(image_encoder, "device", None) or getattr(text_encoder, "device", None)
+            kinds = tuple(k for k, enabled in (("ASR", cfg.enable_asr), ("OCR", cfg.enable_ocr)) if enabled)
+            semantic_clauses, status = restore_clauses(
+                clauses, device, store=store, kinds=kinds, restrict_vids=restrict_vids,
+            )
     diacritics_ms = (time.perf_counter() - t_restore) * 1000.0
     query_info = dict(
         clauses=clauses,
         restored_clauses=semantic_clauses if status == "restored" else [],
         diacritics_status=status,
+        query_language=query_lang,
     )
 
     clause_maps: list[dict[int, WindowCandidate]] = []
@@ -1198,16 +1215,33 @@ def search_index(
     captions: dict[str, CaptionSpans] = {}
 
     for cl, semantic_cl in zip(clauses, semantic_clauses, strict=True):
+        # Khi truy vấn tiếng Anh trên kho tiếng Việt, tách riêng phần cầu tiếng Việt cho nhánh FTS5
+        # để không làm loãng tỷ lệ phủ âm tiết bằng các từ tiếng Anh chưa có trong chỉ mục Việt.
+        fts_clause = cl
+        enc_clause = semantic_query_text(semantic_cl) if cfg.adaptive_query_weights else semantic_cl
+        txt_enc_clause = enc_clause
+        if query_lang in ("en", "mixed"):
+            vi_bridge = translate_en_to_vi_offline(cl)
+            if vi_bridge:
+                if query_lang == "en":
+                    codes = " ".join(extract_number_or_code_tokens(cl))
+                    fts_clause = f"{vi_bridge} {codes}".strip()
+                    t_id_low = str(getattr(text_encoder, "model_id", "") or "").lower()
+                    if not any(m in t_id_low for m in ("bge", "e5", "multilingual", "xlm")):
+                        txt_enc_clause = vi_bridge
+                else:
+                    fts_clause = f"{cl} {vi_bridge}"
         cmap, fmap, w_used = _score_clause_windows(
             store,
-            cl,
+            fts_clause,
             cfg,
             image_encoder=image_encoder,
             text_encoder=text_encoder,
             override_qvec=override_qvec if len(clauses) == 1 else None,
             restrict_vids=restrict_vids,
             timings_acc=acc_ch,
-            encoder_clause=semantic_query_text(semantic_cl) if cfg.adaptive_query_weights else semantic_cl,
+            encoder_clause=enc_clause,
+            text_encoder_clause=txt_enc_clause,
             adjust_vector=adjust_vector if len(clauses) == 1 else None,
             caption_spans=captions if group_shots else None,
         )
@@ -1238,8 +1272,9 @@ def search_index(
             if not required or not cmap:
                 continue
             for win_id, cand in list(cmap.items()):
+                # Chỉ chấp nhận số/mã xuất hiện trực tiếp trong ASR/OCR thực, loại trừ CAPTION/image để chống ảo giác VLM
                 if not any(
-                    not ev.in_halo and ev.kind != "image"
+                    not ev.in_halo and ev.kind in ("ASR", "OCR", "ASR_SEM", "ASR+SEM")
                     and required.issubset(extract_number_or_code_tokens(ev.snippet))
                     for ev in cand.evidences
                 ):
@@ -1562,8 +1597,20 @@ def refine_session_search(
     pos_ids = [fid for fid in req.positive_frame_ids if fid in store.frame_lookup]
     neg_ids = [fid for fid in req.negative_frame_ids if fid in store.frame_lookup]
 
+    anchor_img_vec: np.ndarray | None = None
+    if req.anchor_image_base64 and req.anchor_image_base64.strip():
+        encode_pil = getattr(image_encoder, "encode_pil_images", None)
+        if encode_pil is not None:
+            pil_img = decode_base64_image(req.anchor_image_base64)
+            anchor_img_vec = np.asarray(encode_pil([pil_img])[0], dtype=np.float32)
+
     def apply_feedback(qvec: np.ndarray) -> np.ndarray:
-        rocchio = alpha * qvec
+        if anchor_img_vec is not None:
+            w_img = float(req.image_weight)
+            base_v = l2_normalize_rows(w_img * anchor_img_vec + (1.0 - w_img) * qvec)
+        else:
+            base_v = qvec
+        rocchio = alpha * base_v
         if pos_ids:
             pos_mean = np.mean(np.asarray(store.vectors[pos_ids], dtype=np.float32), axis=0)
             rocchio = rocchio + beta * l2_normalize_rows(pos_mean)
@@ -1580,6 +1627,6 @@ def refine_session_search(
         image_encoder=image_encoder,
         text_encoder=text_encoder,
         k=req.k,
-        adjust_vector=apply_feedback if pos_ids or neg_ids else None,
+        adjust_vector=apply_feedback if (pos_ids or neg_ids or anchor_img_vec is not None) else None,
         restrict_vids=vids_filter,
     )

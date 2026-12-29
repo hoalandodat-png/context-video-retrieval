@@ -1,0 +1,728 @@
+"""Sinh mô tả video 2 tầng (Pha 3): Cảnh (PySceneDetect + Contact Sheet) -> Chương & Tóm tắt.
+
+Hỗ trợ hai chế độ:
+- `extractive`: Tổng hợp trực tiếp từ cảnh `PySceneDetect`, lời thoại `ASR` và chữ `OCR` (0 MB VRAM, < 20 ms).
+- `vlm`: Kết nối máy chủ VLM cục bộ (Ollama `/api/chat` hoặc OpenAI-compatible `/v1/chat/completions`,
+  ví dụ `Qwen2.5-VL-3B-Instruct` 4-bit GGUF) gửi lưới ảnh đóng dấu mốc thời gian từ `sir.contact_sheet`
+  kèm ngữ cảnh ASR/OCR, rồi gom tầng 2 thành các chương `[start_ms, end_ms)`.
+- Kết quả được lưu đệm vào SQLite phụ bên ngoài thư mục chỉ mục gốc để không làm thay đổi mã băm chỉ mục.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from collections import Counter
+from contextlib import closing
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+import time
+from typing import Any, Literal
+import urllib.error
+import urllib.request
+
+import numpy as np
+
+from sir.contact_sheet import format_mm_ss, render_contact_sheet
+from sir.contracts import (
+    DescribeVideoRequest,
+    SceneCaptionRecord,
+    VideoChapter,
+    VideoDescriptionResponse,
+)
+from sir.drive_media import get_external_media_cache_dir, resolve_or_fetch_thumb
+from sir.encoders import l2_normalize_rows
+from sir.storage import IndexStore
+from sir.vietnamese import extract_content_syllables, extract_number_or_code_tokens
+
+_LOG = logging.getLogger(__name__)
+_CAPITAL_ENTITY_RE = re.compile(
+    r"\b(?:[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zà-ỹđ0-9]+(?:\s+[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zà-ỹđ0-9]+)+|[A-Z0-9-]{3,})\b"
+)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+class CaptionCacheStore:
+    """Bộ đệm SQLite phụ cho `scene_captions` và `video_descriptions`, giữ nguyên chỉ mục gốc chỉ đọc."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_schema(self) -> None:
+        with closing(self._connect()) as conn:
+            conn.executescript(
+                """
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE IF NOT EXISTS video_descriptions (
+                    vid TEXT NOT NULL,
+                    mode_used TEXT NOT NULL,
+                    model_used TEXT NOT NULL,
+                    summary_vi TEXT NOT NULL,
+                    summary_en TEXT NOT NULL,
+                    chapters_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (vid, mode_used)
+                );
+                CREATE TABLE IF NOT EXISTS scene_captions (
+                    vid TEXT NOT NULL,
+                    mode_used TEXT NOT NULL,
+                    scene_id INTEGER NOT NULL,
+                    start_ms INTEGER NOT NULL,
+                    end_ms INTEGER NOT NULL,
+                    caption_vi TEXT NOT NULL,
+                    caption_en TEXT NOT NULL,
+                    actions_json TEXT NOT NULL,
+                    entities_json TEXT NOT NULL,
+                    asr_text TEXT NOT NULL,
+                    ocr_text TEXT NOT NULL,
+                    thumbs_json TEXT NOT NULL,
+                    PRIMARY KEY (vid, mode_used, scene_id)
+                );
+                """
+            )
+            conn.commit()
+
+    def load(
+        self, vid: str, index_version: str, duration_ms: int, mode_filter: str | None = None
+    ) -> VideoDescriptionResponse | None:
+        with closing(self._connect()) as conn:
+            if mode_filter in ("extractive", "vlm"):
+                row = conn.execute(
+                    "SELECT * FROM video_descriptions WHERE vid = ? AND mode_used = ?",
+                    (vid, mode_filter),
+                ).fetchone()
+            else:
+                # Ưu tiên bản VLM nếu đã sinh sẵn, rồi mới tới extractive
+                row = conn.execute(
+                    """
+                    SELECT * FROM video_descriptions
+                    WHERE vid = ?
+                    ORDER BY CASE WHEN mode_used = 'vlm' THEN 0 ELSE 1 END, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (vid,),
+                ).fetchone()
+            if row is None:
+                return None
+            used_mode = str(row["mode_used"])
+            scene_rows = conn.execute(
+                """
+                SELECT * FROM scene_captions
+                WHERE vid = ? AND mode_used = ?
+                ORDER BY scene_id ASC
+                """,
+                (vid, used_mode),
+            ).fetchall()
+
+        scenes = [
+            SceneCaptionRecord(
+                scene_id=int(sr["scene_id"]),
+                vid=str(sr["vid"]),
+                start_ms=int(sr["start_ms"]),
+                end_ms=int(sr["end_ms"]),
+                caption_vi=str(sr["caption_vi"]),
+                caption_en=str(sr["caption_en"]),
+                actions=json.loads(sr["actions_json"] or "[]"),
+                entities=json.loads(sr["entities_json"] or "[]"),
+                asr_text=str(sr["asr_text"]),
+                ocr_text=str(sr["ocr_text"]),
+                source="vlm" if used_mode == "vlm" else "extractive",
+                keyframe_thumbs=json.loads(sr["thumbs_json"] or "[]"),
+            )
+            for sr in scene_rows
+        ]
+        chapters = [VideoChapter.model_validate(c) for c in json.loads(row["chapters_json"] or "[]")]
+        return VideoDescriptionResponse(
+            index=index_version,
+            vid=vid,
+            duration_ms=duration_ms,
+            mode_used="vlm" if used_mode == "vlm" else "extractive",
+            model_used=str(row["model_used"]),
+            cached=True,
+            summary_vi=str(row["summary_vi"]),
+            summary_en=str(row["summary_en"]),
+            chapters=chapters,
+            scenes=scenes,
+            elapsed_ms=0.0,
+        )
+
+    def load_scenes(self, vid: str) -> list[SceneCaptionRecord]:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT mode_used FROM video_descriptions
+                WHERE vid = ?
+                ORDER BY CASE WHEN mode_used = 'vlm' THEN 0 ELSE 1 END, updated_at DESC
+                LIMIT 1
+                """,
+                (vid,),
+            ).fetchone()
+            if row is None:
+                return []
+            used_mode = str(row["mode_used"])
+            scene_rows = conn.execute(
+                "SELECT * FROM scene_captions WHERE vid = ? AND mode_used = ? ORDER BY scene_id ASC",
+                (vid, used_mode),
+            ).fetchall()
+        return [
+            SceneCaptionRecord(
+                scene_id=int(sr["scene_id"]),
+                vid=str(sr["vid"]),
+                start_ms=int(sr["start_ms"]),
+                end_ms=int(sr["end_ms"]),
+                caption_vi=str(sr["caption_vi"]),
+                caption_en=str(sr["caption_en"]),
+                actions=json.loads(sr["actions_json"] or "[]"),
+                entities=json.loads(sr["entities_json"] or "[]"),
+                asr_text=str(sr["asr_text"]),
+                ocr_text=str(sr["ocr_text"]),
+                source="vlm" if used_mode == "vlm" else "extractive",
+                keyframe_thumbs=json.loads(sr["thumbs_json"] or "[]"),
+            )
+            for sr in scene_rows
+        ]
+
+    def save(self, desc: VideoDescriptionResponse) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO video_descriptions
+                    (vid, mode_used, model_used, summary_vi, summary_en, chapters_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    desc.vid,
+                    desc.mode_used,
+                    desc.model_used,
+                    desc.summary_vi,
+                    desc.summary_en,
+                    json.dumps([c.model_dump() for c in desc.chapters], ensure_ascii=False),
+                    time.time(),
+                ),
+            )
+            conn.execute(
+                "DELETE FROM scene_captions WHERE vid = ? AND mode_used = ?",
+                (desc.vid, desc.mode_used),
+            )
+            for sc in desc.scenes:
+                conn.execute(
+                    """
+                    INSERT INTO scene_captions
+                        (vid, mode_used, scene_id, start_ms, end_ms, caption_vi, caption_en,
+                         actions_json, entities_json, asr_text, ocr_text, thumbs_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        desc.vid,
+                        desc.mode_used,
+                        sc.scene_id,
+                        sc.start_ms,
+                        sc.end_ms,
+                        sc.caption_vi,
+                        sc.caption_en,
+                        json.dumps(sc.actions, ensure_ascii=False),
+                        json.dumps(sc.entities, ensure_ascii=False),
+                        sc.asr_text,
+                        sc.ocr_text,
+                        json.dumps(sc.keyframe_thumbs, ensure_ascii=False),
+                    ),
+                )
+            conn.commit()
+
+
+def default_caption_cache_path(index_version: str) -> Path:
+    return get_external_media_cache_dir() / "captions" / f"{index_version}.db"
+
+
+def group_shots_into_scenes(
+    store: IndexStore,
+    vid: str,
+    *,
+    merge_cosine_threshold: float = 0.88,
+    min_scene_ms: int = 5000,
+    max_scene_ms: int = 45000,
+    max_scenes: int = 24,
+) -> list[tuple[int, int, np.ndarray]]:
+    """Gom các cảnh `PySceneDetect` liền nhau có vector `SigLIP 2` gần nhau thành đoạn sự kiện."""
+    dur = store.videos[vid].duration_ms
+    raw_shots = store.shots_by_vid.get(vid) or [(0, dur)]
+    frames = store.frames_by_vid.get(vid, [])
+
+    def _mean_vec(s_ms: int, e_ms: int) -> np.ndarray:
+        fids = [fid for (fid, pts, _) in frames if s_ms <= pts < e_ms]
+        if not fids and frames:
+            mid = (s_ms + e_ms) // 2
+            fids = [min(frames, key=lambda f: abs(f[1] - mid))[0]]
+        if not fids:
+            v = np.zeros(store.dim, dtype=np.float32)
+            v[0] = 1.0
+            return v
+        return l2_normalize_rows(np.mean(np.asarray(store.vectors[fids], dtype=np.float32), axis=0))
+
+    grouped: list[list[Any]] = []
+    for s_ms, e_ms in raw_shots:
+        vec = _mean_vec(s_ms, e_ms)
+        if not grouped:
+            grouped.append([s_ms, e_ms, vec])
+            continue
+        prev_s, prev_e, prev_vec = grouped[-1]
+        sim = float(prev_vec @ vec)
+        merged_len = e_ms - prev_s
+        if merged_len <= max_scene_ms and (sim >= merge_cosine_threshold or (prev_e - prev_s) < min_scene_ms):
+            grouped[-1][1] = e_ms
+            grouped[-1][2] = _mean_vec(prev_s, e_ms)
+        else:
+            grouped.append([s_ms, e_ms, vec])
+
+    # Nếu vẫn vượt quá max_scenes, gộp dần các cặp liền kề có cosine cao nhất
+    while len(grouped) > max_scenes and len(grouped) >= 2:
+        best_i = max(
+            range(len(grouped) - 1),
+            key=lambda i: float(grouped[i][2] @ grouped[i + 1][2]),
+        )
+        ns, ne = grouped[best_i][0], grouped[best_i + 1][1]
+        grouped[best_i : best_i + 2] = [[ns, ne, _mean_vec(ns, ne)]]
+
+    return [(int(s), int(e), v) for s, e, v in grouped]
+
+
+def _extract_entities(text: str) -> list[str]:
+    seen: list[str] = []
+    for m in _CAPITAL_ENTITY_RE.finditer(text):
+        ent = m.group(0).strip()
+        if len(ent) >= 3 and ent not in seen:
+            seen.append(ent)
+    for code in extract_number_or_code_tokens(text):
+        if code not in seen:
+            seen.append(code)
+    return seen[:8]
+
+
+def _extract_actions(asr_text: str, ocr_text: str) -> list[str]:
+    parts: list[str] = []
+    for src in (asr_text, ocr_text):
+        for seg in re.split(r"[.;!?|\n]+", src):
+            cleaned = seg.strip()
+            if len(cleaned) >= 12 and cleaned not in parts:
+                parts.append(cleaned[:95])
+    return parts[:4]
+
+
+def _parse_vlm_json(raw_text: str) -> dict[str, Any]:
+    txt = raw_text.strip()
+    m_fence = _JSON_FENCE_RE.search(txt)
+    if m_fence:
+        txt = m_fence.group(1).strip()
+    else:
+        first_b = txt.find("{")
+        last_b = txt.rfind("}")
+        if first_b != -1 and last_b > first_b:
+            txt = txt[first_b : last_b + 1]
+    obj = json.loads(txt)
+    if not isinstance(obj, dict):
+        raise ValueError("Phản hồi VLM không phải đối tượng JSON")
+    return obj
+
+
+def _call_local_vlm_http(
+    endpoint: str,
+    model: str,
+    prompt: str,
+    *,
+    image_b64: str | None = None,
+    timeout: int = 90,
+) -> dict[str, Any]:
+    """Gọi máy chủ VLM/LLM cục bộ (hỗ trợ cả Ollama `/api/chat` và OpenAI `/v1/chat/completions`)."""
+    ep = endpoint.strip()
+    is_openai = "/v1/chat/completions" in ep or "/chat/completions" in ep
+
+    if is_openai:
+        content: Any
+        if image_b64:
+            content = [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image_b64}"}},
+            ]
+        else:
+            content = prompt
+        payload = {
+            "model": model,
+            "temperature": 0.1,
+            "messages": [{"role": "user", "content": content}],
+        }
+    else:
+        msg: dict[str, Any] = {"role": "user", "content": prompt}
+        if image_b64:
+            msg["images"] = [image_b64]
+        payload = {
+            "model": model,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.1},
+            "messages": [msg],
+        }
+
+    req = urllib.request.Request(
+        ep,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+
+    if is_openai:
+        raw_content = str(body["choices"][0]["message"]["content"])
+    else:
+        raw_content = str(body.get("message", {}).get("content") or body.get("response") or "")
+    return _parse_vlm_json(raw_content)
+
+
+def _build_extractive_scene(
+    scene_id: int,
+    vid: str,
+    s_ms: int,
+    e_ms: int,
+    asr_lines: list[str],
+    ocr_lines: list[str],
+    thumb_urls: list[str],
+) -> SceneCaptionRecord:
+    asr_joined = " ".join(asr_lines).strip()
+    ocr_unique: list[str] = []
+    for ln in ocr_lines:
+        if ln and ln not in ocr_unique:
+            ocr_unique.append(ln)
+    ocr_joined = " | ".join(ocr_unique[:4]).strip()
+
+    span_lbl = f"[{format_mm_ss(s_ms)}–{format_mm_ss(e_ms)})"
+    parts_vi: list[str] = []
+    parts_en: list[str] = []
+    if ocr_joined:
+        parts_vi.append(f'Trên hình hiển thị: "{ocr_joined[:120]}"')
+        parts_en.append(f'On-screen text: "{ocr_joined[:120]}"')
+    if asr_joined:
+        parts_vi.append(f"Lời thoại: {asr_joined[:180]}")
+        parts_en.append(f"Speech transcript (vi): {asr_joined[:160]}")
+    if not parts_vi:
+        parts_vi.append(f"Cảnh hình ảnh liên tục {span_lbl} không có lời thoại hay chữ nổi bật.")
+        parts_en.append(f"Visual segment {span_lbl} without speech or on-screen text.")
+
+    combined_txt = f"{ocr_joined} {asr_joined}".strip()
+    return SceneCaptionRecord(
+        scene_id=scene_id,
+        vid=vid,
+        start_ms=s_ms,
+        end_ms=e_ms,
+        caption_vi=". ".join(parts_vi),
+        caption_en=". ".join(parts_en),
+        actions=_extract_actions(asr_joined, ocr_joined),
+        entities=_extract_entities(combined_txt),
+        asr_text=asr_joined,
+        ocr_text=ocr_joined,
+        source="extractive",
+        keyframe_thumbs=thumb_urls,
+    )
+
+
+def _segment_chapters(
+    scenes: list[SceneCaptionRecord],
+    scene_vecs: list[np.ndarray],
+    *,
+    min_chapter_ms: int = 20000,
+    max_chapter_ms: int = 120000,
+    topic_drop_threshold: float = 0.78,
+) -> list[VideoChapter]:
+    """Tầng 2: Gom chuỗi cảnh thành các chương `[start_ms, end_ms)` theo độ liên tục ngữ nghĩa."""
+    if not scenes:
+        return []
+    groups: list[list[int]] = [[0]]
+    for idx in range(1, len(scenes)):
+        cur_grp = groups[-1]
+        chap_start = scenes[cur_grp[0]].start_ms
+        chap_len = scenes[idx].end_ms - chap_start
+        sim = float(scene_vecs[idx - 1] @ scene_vecs[idx])
+        if (chap_len > max_chapter_ms) or (
+            (scenes[cur_grp[-1]].end_ms - chap_start) >= min_chapter_ms and sim < topic_drop_threshold
+        ):
+            groups.append([idx])
+        else:
+            cur_grp.append(idx)
+
+    chapters: list[VideoChapter] = []
+    for ch_i, idxs in enumerate(groups, start=1):
+        sub_scenes = [scenes[i] for i in idxs]
+        ch_s = sub_scenes[0].start_ms
+        ch_e = sub_scenes[-1].end_ms
+
+        # Đặt tiêu đề ngắn gọn từ thực thể / OCR / từ khóa nổi bật trong chương
+        title_src = ""
+        for sc in sub_scenes:
+            if sc.ocr_text:
+                title_src = sc.ocr_text.split("|")[0].strip()[:70]
+                break
+        if not title_src:
+            kw_cnt: Counter[str] = Counter()
+            for sc in sub_scenes:
+                for tok in extract_content_syllables(f"{sc.asr_text} {sc.caption_vi}"):
+                    if len(tok) >= 2:
+                        kw_cnt[tok] += 1
+            top_kw = [w for w, _ in kw_cnt.most_common(5)]
+            title_src = " ".join(top_kw) if top_kw else f"Phần {ch_i}"
+
+        title_vi = f"Chương {ch_i}: {title_src}"
+        title_en = f"Chapter {ch_i} ({format_mm_ss(ch_s)}–{format_mm_ss(ch_e)}): {title_src}"
+        sum_vi = " ".join(sc.caption_vi for sc in sub_scenes[:2])[:280]
+        sum_en = " ".join(sc.caption_en for sc in sub_scenes[:2])[:280]
+        chapters.append(
+            VideoChapter(
+                chapter_index=ch_i,
+                title_vi=title_vi,
+                title_en=title_en,
+                start_ms=ch_s,
+                end_ms=ch_e,
+                summary_vi=sum_vi,
+                summary_en=sum_en,
+                scene_ids=[sc.scene_id for sc in sub_scenes],
+            )
+        )
+    return chapters
+
+
+def describe_video(
+    store: IndexStore,
+    vid: str,
+    req: DescribeVideoRequest,
+    *,
+    project_root: Path | None = None,
+    data_root: Path | None = None,
+    cache_db_path: Path | None = None,
+) -> VideoDescriptionResponse:
+    """Sinh mô tả 2 tầng (cảnh + chương + tóm tắt toàn video) cho `vid` có lưu đệm SQLite."""
+    t0 = time.perf_counter()
+    if vid not in store.videos:
+        raise KeyError(f"Không tồn tại mã video '{vid}' trong chỉ mục '{store.version}'")
+    dur_ms = store.videos[vid].duration_ms
+
+    cache = CaptionCacheStore(cache_db_path or default_caption_cache_path(store.version))
+    if not req.force_refresh:
+        mode_filter = None if req.mode == "auto" else req.mode
+        hit = cache.load(vid, store.version, dur_ms, mode_filter=mode_filter)
+        if hit is not None:
+            return hit
+
+    endpoint = (req.vlm_endpoint or os.environ.get("SIR_VLM_ENDPOINT", "")).strip()
+    model_name = (req.vlm_model or os.environ.get("SIR_VLM_MODEL", "qwen2.5vl:3b")).strip()
+    try_vlm = req.mode == "vlm" or (req.mode == "auto" and bool(endpoint))
+    if req.mode == "vlm" and not endpoint:
+        endpoint = "http://127.0.0.1:11434/api/chat"
+
+    grouped_scenes = group_shots_into_scenes(store, vid, max_scenes=req.max_scenes)
+    frames_v = store.frames_by_vid.get(vid, [])
+
+    # Nạp sẵn ASR/OCR của video 1 lần từ SQLite
+    asr_rows: list[tuple[int, int, str]] = []
+    ocr_rows: list[tuple[int, int, str]] = []
+    with closing(store.connect_ro()) as conn:
+        for r in conn.execute(
+            "SELECT kind, start_ms, end_ms, raw_text FROM evidence WHERE vid = ? ORDER BY start_ms ASC",
+            (vid,),
+        ):
+            tup = (int(r["start_ms"]), int(r["end_ms"]), str(r["raw_text"]).strip())
+            if r["kind"] == "ASR":
+                asr_rows.append(tup)
+            elif r["kind"] == "OCR":
+                ocr_rows.append(tup)
+
+    scenes: list[SceneCaptionRecord] = []
+    scene_vecs: list[np.ndarray] = []
+    used_vlm = False
+    vlm_failed_once = False
+
+    with tempfile.TemporaryDirectory() as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        for idx, (s_ms, e_ms, s_vec) in enumerate(grouped_scenes):
+            scene_vecs.append(s_vec)
+            seg_frames = [f for f in frames_v if s_ms <= f[1] < e_ms]
+            if not seg_frames and frames_v:
+                mid = (s_ms + e_ms) // 2
+                seg_frames = [min(frames_v, key=lambda f: abs(f[1] - mid))]
+            sample_n = min(len(seg_frames), 5)
+            sampled = (
+                [seg_frames[int(i)] for i in np.linspace(0, len(seg_frames) - 1, sample_n, dtype=int)]
+                if sample_n > 0
+                else []
+            )
+            thumb_urls = [f"/thumb/{store.version}/{f[2].lstrip('/')}" for f in sampled]
+
+            seg_asr = [txt for (a_s, a_e, txt) in asr_rows if min(e_ms, a_e) > max(s_ms, a_s)]
+            seg_ocr = [txt for (o_s, o_e, txt) in ocr_rows if min(e_ms, o_e) > max(s_ms, o_s)]
+
+            ext_scene = _build_extractive_scene(idx, vid, s_ms, e_ms, seg_asr, seg_ocr, thumb_urls)
+
+            if try_vlm and not vlm_failed_once:
+                # Tạo contact sheet từ các khung hình đại diện nếu tìm thấy ảnh trên đĩa/cache
+                cs_inputs: list[tuple[Path, int, str]] = []
+                for _, f_pts, f_rel in sampled:
+                    cands: list[Path] = [store.index_dir / "thumbs" / f_rel]
+                    if data_root is not None:
+                        cands.append(data_root / "thumbs" / f_rel)
+                    resolved = (
+                        resolve_or_fetch_thumb(f_rel, project_root=project_root, local_candidates=cands)
+                        if project_root is not None
+                        else next((p for p in cands if p.is_file()), None)
+                    )
+                    cs_inputs.append((resolved or cands[0], f_pts, ""))
+
+                img_b64: str | None = None
+                if cs_inputs:
+                    cs_png = render_contact_sheet(
+                        cs_inputs, tmp_dir / f"scene_{idx:03d}.png", tile_width=240, tile_height=135
+                    )
+                    img_b64 = base64.b64encode(cs_png.read_bytes()).decode("ascii")
+
+                prompt = (
+                    f"Mô tả đoạn video {vid} từ {format_mm_ss(s_ms)} đến {format_mm_ss(e_ms)} dựa trên dải ảnh "
+                    f"contact sheet và ngữ cảnh sau.\n"
+                    f"ASR: {ext_scene.asr_text or '(trống)'}\n"
+                    f"OCR: {ext_scene.ocr_text or '(trống)'}\n"
+                    'Chỉ trả về JSON hợp lệ với các khóa: "caption_vi", "caption_en", "actions" (list), "entities" (list).'
+                )
+                try:
+                    vlm_out = _call_local_vlm_http(endpoint, model_name, prompt, image_b64=img_b64)
+                    scenes.append(
+                        SceneCaptionRecord(
+                            scene_id=idx,
+                            vid=vid,
+                            start_ms=s_ms,
+                            end_ms=e_ms,
+                            caption_vi=str(vlm_out.get("caption_vi") or ext_scene.caption_vi),
+                            caption_en=str(vlm_out.get("caption_en") or ext_scene.caption_en),
+                            actions=[str(x) for x in (vlm_out.get("actions") or ext_scene.actions)][:6],
+                            entities=[str(x) for x in (vlm_out.get("entities") or ext_scene.entities)][:8],
+                            asr_text=ext_scene.asr_text,
+                            ocr_text=ext_scene.ocr_text,
+                            source="vlm",
+                            keyframe_thumbs=thumb_urls,
+                        )
+                    )
+                    used_vlm = True
+                    continue
+                except Exception as exc:
+                    if req.mode == "vlm":
+                        raise RuntimeError(
+                            f"Không kết nối được máy chủ VLM cục bộ tại '{endpoint}' (model={model_name}): {exc}"
+                        ) from exc
+                    _LOG.warning("VLM cục bộ không sẵn sàng (%s), chuyển về chế độ extractive.", exc)
+                    vlm_failed_once = True
+
+            scenes.append(ext_scene)
+
+    chapters = _segment_chapters(scenes, scene_vecs)
+
+    # Tóm tắt toàn video (nếu VLM hoạt động, gọi 1 lượt text-only để tinh gọn tiêu đề & tóm tắt)
+    summary_vi = (
+        f"Video {vid} dài {format_mm_ss(dur_ms)}, gồm {len(scenes)} đoạn cảnh và {len(chapters)} chương. "
+        + " ".join(ch.title_vi for ch in chapters[:3])
+    )
+    summary_en = (
+        f"Video {vid} ({format_mm_ss(dur_ms)}), {len(scenes)} grouped scenes across {len(chapters)} chapters. "
+        + " ".join(ch.title_en for ch in chapters[:3])
+    )
+    if used_vlm and endpoint:
+        try:
+            timeline = "\n".join(
+                f"- [{format_mm_ss(sc.start_ms)}-{format_mm_ss(sc.end_ms)}] VI: {sc.caption_vi} | EN: {sc.caption_en}"
+                for sc in scenes
+            )
+            sum_out = _call_local_vlm_http(
+                endpoint,
+                model_name,
+                f"Tóm tắt ngắn gọn video {vid} dựa trên chuỗi mô tả cảnh sau:\n{timeline}\n"
+                'Chỉ trả về JSON: {"summary_vi": "...", "summary_en": "..."}.',
+                image_b64=None,
+            )
+            if sum_out.get("summary_vi"):
+                summary_vi = str(sum_out["summary_vi"])
+            if sum_out.get("summary_en"):
+                summary_en = str(sum_out["summary_en"])
+        except Exception as exc:
+            _LOG.debug("Bỏ qua lượt tóm tắt text-only từ VLM: %s", exc)
+
+    mode_used: Literal["extractive", "vlm"] = "vlm" if used_vlm else "extractive"
+    resp = VideoDescriptionResponse(
+        index=store.version,
+        vid=vid,
+        duration_ms=dur_ms,
+        mode_used=mode_used,
+        model_used=model_name if used_vlm else "extractive-shots-asr-ocr",
+        cached=False,
+        summary_vi=summary_vi,
+        summary_en=summary_en,
+        chapters=chapters,
+        scenes=scenes,
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+    )
+    cache.save(resp)
+    return resp
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sinh mô tả 2 tầng (cảnh + chương) cho video trong chỉ mục SIR")
+    parser.add_argument("--index", default="index/ext-vn-24")
+    parser.add_argument("--vid", default="", help="Mã video cụ thể (để trống để chạy tất cả video trong chỉ mục)")
+    parser.add_argument("--mode", choices=["auto", "extractive", "vlm"], default="extractive")
+    parser.add_argument("--vlm-endpoint", default="")
+    parser.add_argument("--vlm-model", default="qwen2.5vl:3b")
+    parser.add_argument("--out-jsonl", default="", help="Xuất thêm bản ghi CAPTION JSONL tùy chọn")
+    args = parser.parse_args()
+
+    store = IndexStore.open(args.index)
+    try:
+        vids = [args.vid.strip()] if args.vid.strip() else sorted(store.videos.keys())
+        req = DescribeVideoRequest(
+            mode=args.mode,
+            vlm_endpoint=args.vlm_endpoint or None,
+            vlm_model=args.vlm_model,
+            force_refresh=True,
+        )
+        caption_lines: list[str] = []
+        for v_id in vids:
+            desc = describe_video(store, v_id, req, project_root=Path(__file__).resolve().parent.parent)
+            print(f"[{v_id}] mode={desc.mode_used} scenes={len(desc.scenes)} chapters={len(desc.chapters)} ({desc.elapsed_ms} ms)")
+            for sc in desc.scenes:
+                caption_lines.append(
+                    json.dumps(
+                        {
+                            "vid": sc.vid,
+                            "kind": "CAPTION",
+                            "start_ms": sc.start_ms,
+                            "end_ms": sc.end_ms,
+                            "text": f"{sc.caption_vi} {sc.caption_en}".strip(),
+                            "conf": 0.9,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+        if args.out_jsonl:
+            out_p = Path(args.out_jsonl)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text("\n".join(caption_lines) + ("\n" if caption_lines else ""), encoding="utf-8")
+            print(f"Đã ghi {len(caption_lines)} bản ghi CAPTION ra {out_p}")
+    finally:
+        store.close()
+
+
+if __name__ == "__main__":
+    main()

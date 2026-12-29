@@ -21,6 +21,10 @@ các thư viện / trọng số mô hình có giấy phép mở tương thích t
 
 8. Claví vi-VN v3 (ai4irl/clavi-accent-restoration)
    - Giấy phép Apache License 2.0. Trọng số tải riêng từ https://huggingface.co/ai4irl/clavi-accent-restoration
+9. Thành phần mở rộng tùy chọn (không bắt buộc cài sẵn trong gói lõi):
+   - BAAI/bge-m3 & intfloat/multilingual-e5-base (MIT License) cho nhúng ngữ nghĩa đa ngôn ngữ.
+   - Helsinki-NLP/opus-mt-en-vi (CC-BY-4.0) nếu dùng dịch truy vấn ngoại tuyến bổ trợ FTS5.
+   - Qwen2.5-VL-3B-Instruct / Qwen2.5-VL-7B-Instruct (Apache License 2.0) chạy tách biệt qua Ollama / máy chủ HTTP cục bộ cho sinh mô tả cảnh.
 
 Lưu ý tách giấy phép Copyleft:
 Các kịch bản đối chứng dùng `VinAI_Translate` (GNU AGPL-3.0) hoặc `ViCLIP-OT` (GNU GPL-3.0)

@@ -14,6 +14,7 @@ import re
 from threading import Lock
 from typing import TYPE_CHECKING
 
+from sir.bilingual import detect_query_language, is_english_token
 from sir.vietnamese import LEADING_QUERY_STOPWORDS, fold_vietnamese_ascii, is_unaccented
 
 if TYPE_CHECKING:
@@ -95,13 +96,18 @@ def _load(device: str) -> _Restorer | None:
 
 
 def _editable_words(text: str) -> list[re.Match[str]]:
-    """Giữ nguyên mã, số điện thoại và chữ viết tắt trong câu thường."""
+    """Giữ nguyên mã, số điện thoại, chữ viết tắt và từ tiếng Anh (tránh thêm dấu hỏng từ khóa EN)."""
     if not is_unaccented(text):
+        return []
+    lang = detect_query_language(text)
+    if lang == "en":
         return []
     all_caps = text.isupper()
     return [
         m for m in _TOKEN.finditer(text)
-        if m[0].isalpha() and (all_caps or len(m[0]) == 1 or not m[0].isupper())
+        if m[0].isalpha()
+        and (all_caps or len(m[0]) == 1 or not m[0].isupper())
+        and not (lang == "mixed" and is_english_token(m[0]))
     ]
 
 
