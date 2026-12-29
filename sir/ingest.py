@@ -82,18 +82,18 @@ def resolve_ffmpeg_binary(tool_name: str = "ffmpeg") -> str:
 
 
 def assert_not_in_labels_dir(path: Path, project_root: Path | None = None) -> None:
-    """Chặn cứng mọi hành vi trỏ `sir.ingest` vào thư mục `labels/`."""
+    """Chặn `sir.ingest` đọc tệp nằm trong thư mục `labels/`."""
     resolved = path.resolve()
     parts_lower = {p.lower() for p in resolved.parts}
     if "labels" in parts_lower:
         raise PermissionError(
-            f"VI PHẠM CÁCH LY DỮ LIỆU: sir.ingest bị cấm đọc tệp trong 'labels/': {resolved}"
+            f"sir.ingest không được đọc tệp trong thư mục 'labels/': {resolved}"
         )
     if project_root is not None:
         labels_dir = (project_root.resolve() / "labels").resolve()
         if resolved == labels_dir or labels_dir in resolved.parents:
             raise PermissionError(
-                f"VI PHẠM CÁCH LY DỮ LIỆU: sir.ingest bị cấm truy cập {resolved}"
+                f"sir.ingest không được truy cập thư mục 'labels/': {resolved}"
             )
 
 

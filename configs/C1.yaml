@@ -1,5 +1,5 @@
 config_id: C1
-description: "Hợp nhất thích ứng CAIR + Hybrid ASR + Quy hoạch động DANTE chuỗi k >= 2 sự kiện (bao đóng)"
+description: "Hợp nhất thích ứng CAIR + Hybrid ASR + Quy hoạch động DANTE chuỗi k >= 2 sự kiện"
 enable_image: true
 enable_asr: true
 enable_ocr: true

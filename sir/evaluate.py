@@ -34,7 +34,7 @@ class PerQueryScore:
     r5_05: int | None            # None cho câu âm
     r1_07: int | None            # None cho câu âm
     r5_07: int | None            # None cho câu âm
-    order_at_1: int | None       # Chỉ nhận 0/1 cho kind == 'order'; None cho 45 câu dương khác & 12 câu âm!
+    order_at_1: int | None       # Chỉ nhận 0/1 cho kind == 'order'; None cho các câu dương khác và câu âm
     false_alarm: int | None      # Chỉ nhận 0/1 cho kind == 'none'
     false_rejection: int | None  # Chỉ nhận 0/1 cho câu dương
     top1_vid: str
@@ -111,7 +111,7 @@ def check_order_at_1(
             continue
         used_anchors = anchors_ms[:k_req]
 
-        # Bất biến `start_ms <= a_1 < a_2 < ... < a_k < end_ms` (biên cuối `end_ms` là loại trừ!)
+        # Điều kiện `start_ms <= a_1 < a_2 < ... < a_k < end_ms` (biên cuối `end_ms` loại trừ)
         if not (start_ms <= used_anchors[0] and used_anchors[-1] < end_ms):
             continue
         if any(used_anchors[i] >= used_anchors[i + 1] for i in range(k_req - 1)):
@@ -281,7 +281,7 @@ def aggregate_scores(
         p95_latency_s=p95_latency_s,
     )
 
-    # Kiểm định bất biến toán học giống cổng chặn gian lận trên sheet `Nghiệm thu`
+    # Kiểm tra các ràng buộc cơ bản giữa các chỉ số tổng hợp
     assert report.r1_05_hits <= report.r5_05_hits, "Vi phạm R@1@0.5 <= R@5@0.5"
     assert report.r1_07_hits <= report.r5_07_hits, "Vi phạm R@1@0.7 <= R@5@0.7"
     assert report.r1_07_hits <= report.r1_05_hits, "Vi phạm R@1@0.7 <= R@1@0.5"
@@ -321,15 +321,13 @@ def measure_p95_latency_seconds(
 
     durations_s.sort()
     n = len(durations_s)
-    # Với N = 216: ceil(0.95 * 216) = 206 -> chỉ số 0-based là 205 (đúng phần tử thứ 206 theo quy ước Excel!)
+    # Với N = 216: ceil(0.95 * 216) = 206 -> chỉ số 0-based là 205 (phần tử thứ 206 theo quy ước bảng tính)
     idx_1based = max(1, min(n, math.ceil(0.95 * n)))
     return durations_s[idx_1based - 1], durations_s
 
 
 def export_excel_tsv(scores: list[PerQueryScore], out_tsv: Path) -> None:
-    """Xuất tệp TSV theo đúng quy tắc của sheet `Lần chạy`:
-    Cột `order_at_1` ĐỂ TRỐNG hoàn toàn cho 45 câu dương không thuộc nhóm `order` và 12 câu âm!
-    """
+    """Xuất bảng điểm từng câu sang tệp TSV (để trống cột `order_at_1` với các câu không thuộc nhóm `order`)."""
     header = [
         "qid",
         "kind",

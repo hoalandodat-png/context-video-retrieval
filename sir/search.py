@@ -1162,7 +1162,7 @@ def search_index(
     adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
     candidate_features: list[np.ndarray] | None = None,
 ) -> SearchResponse:
-    """Thực thi trọn luồng truy xuất 5 bước trên chỉ mục bất biến `store` kèm vi phân độ trễ & giải phẫu điểm."""
+    """Chạy tìm kiếm đa phương thức trên chỉ mục `store` kèm thời gian từng bước và điểm từng kênh."""
     t0 = time.perf_counter()
 
     t_parse0 = time.perf_counter()

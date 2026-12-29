@@ -221,7 +221,7 @@ def main() -> None:
         for name, pw, lw in zip(FEATURE_NAMES, PRIOR_WEIGHTS, final_model.weights):
             print(f"      {name:<20s}: prior={pw:.3f} -> learned={lw:.4f}")
 
-        print(f"[4/4] Kiểm chứng toàn trình ({len(labels)} câu có dấu + {len(labels)} câu không dấu)...")
+        print(f"[4/4] Đánh giá trên toàn bộ bộ câu ({len(labels)} câu có dấu + {len(labels)} câu không dấu)...")
         trained_cfg = base_cfg.model_copy(
             update={"use_learned_reranker": True, "reranker_path": str(weights_path)}
         )

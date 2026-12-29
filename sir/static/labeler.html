@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<title>SIR Labeling Studio — Gán nhãn 120 câu & Kiểm chéo 48h</title>
+<title>SIR Labeler · Gán nhãn mốc thời gian video</title>
 <style>
   :root { --ink:#12282e; --teal:#0f766e; --dark:#0b2c35; --bg:#f4f8f8; --line:#d5e3e5; --warn:#c85a3b; }
   * { box-sizing:border-box; }
@@ -52,7 +52,7 @@
 </head>
 <body>
 <header>
-  <h1>SIR Labeling Studio · Gán nhãn chuẩn [start_ms, end_ms) khớp 100% Sổ Excel</h1>
+  <h1>Công cụ gán nhãn đoạn video [start_ms, end_ms)</h1>
   <div style="display:flex;gap:10px;align-items:center">
     <select id="modeSelect" style="width:auto;font-weight:700">
       <option value="dev">Tập Dev (48 câu → labels/dev.jsonl)</option>
@@ -65,14 +65,14 @@
 
 <div class="layout">
   <aside class="panel">
-    <strong style="font-size:0.88rem;display:block;margin-bottom:8px">Danh sách mã câu (Sổ Excel)</strong>
+    <strong style="font-size:0.88rem;display:block;margin-bottom:8px">Danh sách mã câu</strong>
     <div class="slot-list" id="slotList"></div>
   </aside>
 
   <section class="panel">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <div>
-        <strong id="vidHeader">Video đang mở: —</strong>
+        <strong id="vidHeader">Video đang mở: -</strong>
         <span id="clockMs" style="margin-left:12px;font-family:monospace;color:var(--teal);font-weight:700">0 ms</span>
       </div>
       <select id="videoSelect" style="width:170px"></select>
@@ -92,8 +92,8 @@
   </section>
 
   <section class="panel">
-    <div id="slotTitle" style="font-weight:800;font-size:1rem;color:var(--dark)">—</div>
-    <div id="slotRule" style="font-size:0.8rem;color:#526c73;margin-bottom:8px">—</div>
+    <div id="slotTitle" style="font-weight:800;font-size:1rem;color:var(--dark)">-</div>
+    <div id="slotRule" style="font-size:0.8rem;color:#526c73;margin-bottom:8px">-</div>
 
     <label>Câu truy vấn tiếng Việt (query)</label>
     <textarea id="queryText" rows="2" placeholder="Nhập câu hỏi tự nhiên bằng tiếng Việt..."></textarea>
@@ -163,7 +163,7 @@ function renderSlotList() {
     const d = document.createElement('div');
     d.className = 'slot-item' + (idx === activeIdx ? ' active' : '');
     const pairTag = s.pair_id ? ` · ${s.pair_id}` : '';
-    const mark = s.saved ? '<span class="done">✓ Đã lưu</span>' : '<span class="wait">Chờ</span>';
+    const mark = s.saved ? '<span class="done">Đã lưu</span>' : '<span class="wait">Chờ</span>';
     d.innerHTML = `<span>${s.qid} · ${s.suggested_vid} (${s.kind_vi}${pairTag})</span>${mark}`;
     d.onclick = () => selectSlot(idx);
     box.appendChild(d);
@@ -193,11 +193,11 @@ function selectSlot(idx) {
   const sc = state.scenes[s.suggested_vid];
   const hintBox = document.getElementById('scriptBox');
   if (state.mode === 'relabel_48h') {
-    hintBox.innerHTML = `<strong>Chế độ Gán lại mù sau 48h:</strong> Nhãn cũ đã được ẩn hoàn toàn. Hãy xem độc lập video <strong>${s.suggested_vid}</strong> và đánh dấu lại mốc theo đúng nội dung câu hỏi!`;
+    hintBox.innerHTML = `<strong>Chế độ gán lại mù sau 48h:</strong> Nhãn cũ đã được ẩn. Xem độc lập video <strong>${s.suggested_vid}</strong> và đánh dấu lại mốc theo nội dung câu hỏi.`;
   } else if (sc) {
     hintBox.innerHTML = `<strong>Kịch bản ${sc.vid} (${sc.context_name}):</strong><br>• Hành động: <em>${sc.ordered_actions}</em><br>• Thẻ chữ: <code>${sc.ocr_card}</code> &nbsp;|&nbsp; Thoại: <em>“${sc.speech_line}”</em>`;
   } else {
-    hintBox.innerHTML = `<strong>Câu âm (${s.qid}):</strong> ${s.guide} — Bắt buộc rà toàn bộ các video cùng tập để chắc chắn không có cảnh khớp ngẫu nhiên.`;
+    hintBox.innerHTML = `<strong>Câu âm (${s.qid}):</strong> ${s.guide}. Rà toàn bộ các video cùng tập để chắc chắn không có cảnh khớp ngẫu nhiên.`;
   }
 
   document.getElementById('answerSection').style.display = s.kind === 'none' ? 'none' : 'block';
@@ -273,7 +273,7 @@ async function saveCurrent() {
   }
   s.saved = record;
   msg.style.color = '#0f766e';
-  msg.textContent = `✓ Đã lưu ${s.qid} chuẩn JSONL (${body.completed_slots}/${state.total_slots})`;
+  msg.textContent = `Đã lưu ${s.qid} (${body.completed_slots}/${state.total_slots})`;
   document.getElementById('progressBadge').textContent = `${body.completed_slots} / ${state.total_slots} đã lưu (${state.target_file})`;
   renderSlotList();
 }

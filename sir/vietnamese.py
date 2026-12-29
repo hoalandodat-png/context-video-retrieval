@@ -297,9 +297,9 @@ def extract_number_or_code_tokens(query: str) -> list[str]:
 
 
 def build_fts5_or_query(query: str) -> str:
-    """Chuyển câu truy vấn tự nhiên thành biểu thức FTS5 `OR` an toàn trên cả 2 cột NFC và ASCII.
+    """Chuyển câu truy vấn tự nhiên thành biểu thức FTS5 `OR` trên cả hai cột NFC và ASCII.
 
-    Khắc phục triệt để lỗi toán tử `AND` mặc định của SQLite FTS5 làm kênh OCR trả về 0 kết quả.
+    Tránh toán tử `AND` mặc định của SQLite FTS5 làm kênh OCR trả về 0 kết quả khi thiếu từ.
     """
     content_nfc = extract_content_syllables(query)
     if not content_nfc:
@@ -390,7 +390,7 @@ def parse_ordered_clauses(query: str) -> list[str]:
             if a and b:
                 return parse_ordered_clauses(a) + parse_ordered_clauses(b)
 
-        # Mẫu 2: "Trước khi <B>, (thì) <A>" -> A trước B (đảo vị trí vế!)
+        # Mẫu 2: "Trước khi <B>, (thì) <A>" -> A trước B (đảo vị trí vế)
         m2 = _match_query(_PAT2_TRUOC_KHI_HEAD, candidate).match(candidate)
         if m2:
             b, a = _clean_clause(m2.group(1)), _clean_clause(m2.group(2))
@@ -404,7 +404,7 @@ def parse_ordered_clauses(query: str) -> list[str]:
         if a and b:
             return parse_ordered_clauses(a) + parse_ordered_clauses(b)
 
-    # Mẫu 4: "<B> sau khi <A>" -> A trước B (đảo vị trí vế!)
+    # Mẫu 4: "<B> sau khi <A>" -> A trước B (đảo vị trí vế)
     m4 = _match_query(_PAT4_B_SAU_KHI_A, stripped_prefix).match(stripped_prefix)
     if m4 and not stripped_prefix.lower().startswith("sau khi "):
         b, a = _clean_clause(m4.group(1)), _clean_clause(m4.group(2))
@@ -422,7 +422,7 @@ def parse_ordered_clauses(query: str) -> list[str]:
 
 @dataclass(frozen=True)
 class QueryContextProfile:
-    """Hồ sơ ngữ cảnh câu hỏi (CAIR / CONQUER) điều phối trọng số kênh RRF."""
+    """Trọng số kênh thích ứng suy ra từ dấu hiệu trong câu truy vấn."""
 
     alpha_image: float
     alpha_asr: float

@@ -259,7 +259,7 @@ def download_and_transcode(
 
         if not play_file.is_file() or play_file.stat().st_size < 10_000:
             if not raw_file.is_file() or raw_file.stat().st_size < 10_000:
-                print(f"[Tải xuống] {vid} — {item['title']}...", flush=True)
+                print(f"[Tải xuống] {vid}: {item['title']}...", flush=True)
                 partial = raw_file.with_suffix(raw_file.suffix + ".part")
                 for attempt in range(3):
                     try:

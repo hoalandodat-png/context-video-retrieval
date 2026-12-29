@@ -1,8 +1,8 @@
 # Báo cáo thử nghiệm trên 12 video tiếng Việt công khai (`Ext-VN-12`)
 
-**Đo cập nhật ngày 29/12/2026 trên RTX 2070 (8 GB VRAM), chỉ mục `index/ext-vn-12`.** Báo cáo ghi lại cả hai mốc phát triển để đảm bảo minh bạch thực nghiệm:
-1. **Lần đo zero-shot chưa chỉnh sửa:** Chạy nguyên trạng cấu hình từ 4 video đầu (`EXT01–EXT04`) sang 8 video mới (`EXT05–EXT12`, 24 câu giữ kín), đạt `R@1@0.5 = 14/20` (`24/30` toàn kho), `R@5@0.5 = 17/20` (`27/30` toàn kho), báo nhầm `1/6`, từ chối nhầm `1/30`.
-2. **Sau tối ưu thuật toán tổng quát & huấn luyện kiểm định chéo 12-fold `LOVO-CV`:** Bổ sung cơ chế ghép mệnh đề phụ đề đa thẻ đối xứng, chuẩn hóa số đếm ghép tiếng Việt (`>= 10`), kiểm tra tính nhất quán bằng chứng sau kẹp cảnh và huấn luyện bộ xếp hạng tuyến tính theo cặp có phạt L2 (`sir.reranker`, [benchmarks/ext_vn12/reranker_cv_report.json](../benchmarks/ext_vn12/reranker_cv_report.json)), đạt **`48/48` (`100%`) Out-of-Fold `R@1@0.5`** trên 12 video tách rời và **`30/30` (`100%`)** toàn trình trên `Ext-VN-12`.
+**Đo cập nhật ngày 29/12/2026 trên RTX 2070 (8 GB VRAM), chỉ mục `index/ext-vn-12`.** Báo cáo ghi lại hai mốc phát triển:
+1. **Lần chạy giữ nguyên cấu hình từ 4 video đầu:** Chạy nguyên trạng sang 8 video mới (`EXT05–EXT12`, 24 câu bổ sung), đạt `R@1@0.5 = 14/20` (`24/30` trên 12 video), `R@5@0.5 = 17/20` (`27/30` trên 12 video), báo nhầm `1/6`, từ chối nhầm `1/30`.
+2. **Sau bổ sung quy tắc xử lý và huấn luyện kiểm định chéo 12-fold `LOVO-CV`:** Thêm cơ chế ghép mệnh đề phụ đề đa thẻ đối xứng, chuẩn hóa số đếm ghép tiếng Việt (`>= 10`), kiểm tra tính nhất quán bằng chứng sau kẹp cảnh và huấn luyện bộ xếp hạng tuyến tính theo cặp có phạt L2 (`sir.reranker`, [benchmarks/ext_vn12/reranker_cv_report.json](../benchmarks/ext_vn12/reranker_cv_report.json)), đạt **`48/48` (`100%`) Out-of-Fold `R@1@0.5`** trên 12 video tách rời và **`30/30` (`100%`)** trên 36 câu `Ext-VN-12`.
 
 Kho `Ext-VN-12` dùng để đánh giá phát triển trên tư liệu mở ngoài miền và không thay thế cho tập `Test` tự quay (`V01–V30`).
 
@@ -12,10 +12,10 @@ Nguồn video lấy từ Wikimedia Commons với giấy phép mở (`CC BY 3.0`,
 
 | Mã | Nội dung | Thời lượng | Giấy phép | Nhóm đánh giá |
 | :--- | :--- | ---: | :--- | :--- |
-| `EXT01` | Cấp đổi giấy phép lái xe qua hệ thống bưu điện | `145,7s` | `CC BY 3.0` | Khảo sát ban đầu (`PUB01–PUB12`) |
-| `EXT02` | Bưu điện tỉnh Thanh Hóa giải quyết thủ tục hành chính | `180,0s` | `CC BY 3.0` | Khảo sát ban đầu (`PUB01–PUB12`) |
-| `EXT03` | Thông điệp truyền thông chống kỳ thị tiếng Việt | `58,3s` | `Public Domain` | Khảo sát ban đầu (`PUB01–PUB12`) |
-| `EXT04` | Bản tin VOA về tân Thủ tướng Malaysia | `68,0s` | `Public Domain` | Khảo sát ban đầu (`PUB01–PUB12`) |
+| `EXT01` | Cấp đổi giấy phép lái xe qua hệ thống bưu điện | `145,7s` | `CC BY 3.0` | Đợt đầu (`PUB01–PUB12`) |
+| `EXT02` | Bưu điện tỉnh Thanh Hóa giải quyết thủ tục hành chính | `180,0s` | `CC BY 3.0` | Đợt đầu (`PUB01–PUB12`) |
+| `EXT03` | Thông điệp truyền thông chống kỳ thị tiếng Việt | `58,3s` | `Public Domain` | Đợt đầu (`PUB01–PUB12`) |
+| `EXT04` | Bản tin VOA về tân Thủ tướng Malaysia | `68,0s` | `Public Domain` | Đợt đầu (`PUB01–PUB12`) |
 | `EXT05` | Hướng dẫn các bước rửa tay phòng bệnh | `56,4s` | `CC BY 3.0` | Mở rộng (`PUB13–PUB36`) |
 | `EXT06` | Hỏi đáp phòng dịch cùng Bác sĩ Mai | `180,0s` | `CC BY 3.0` | Mở rộng (`PUB13–PUB36`) |
 | `EXT07` | Chi trả lương hưu và BHXH qua bưu điện Nghệ An | `180,0s` | `CC BY 3.0` | Mở rộng (`PUB13–PUB36`) |

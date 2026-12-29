@@ -2,24 +2,24 @@
 
 **Đo ngày 28/12/2026 trên 4 video công khai.** D1 tìm đúng đoạn ở hạng đầu cho **9/10 câu không dấu**, tăng 3 câu so với phiên bản trước ở ngưỡng tIoU 0,5. Cả 10 câu có đáp án đều có cùng video, khoảng thời gian và mốc hạng đầu như khi nhập có dấu. Hai câu không có đáp án đều được từ chối đúng.
 
-Đây là khảo sát trong quá trình phát triển. Các câu đã được dùng để phân tích lỗi và điều chỉnh thuật toán. Kết quả chưa cho biết độ chính xác trên video mới hoặc trên bộ Test tự quay.
+Đây là kết quả thử nghiệm trong quá trình phát triển. Các câu đã được dùng để phân tích lỗi và điều chỉnh thuật toán. Kết quả chưa cho biết độ chính xác trên video mới hoặc trên bộ Test tự quay.
 
 ## Kết quả D1
 
-Cùng [12 nhãn gốc](../labels/public_vn_eval.jsonl) và cùng chỉ mục `public-vn-v1` được dùng cho 4 lượt, mỗi lượt chạy 10 cấu hình A1–D1. Bản [không dấu](../runs/public_vn_ascii_v2/after/queries_no_diacritics.jsonl) viết thường, bỏ dấu, đổi đ thành d và giữ nguyên mã câu, đáp án, loại câu, cặp thứ tự. Mỗi liên kết ở cột đầu mở kết quả của cả 10 cấu hình.
+Cùng [12 nhãn gốc](../labels/public_vn_eval.jsonl) và cùng chỉ mục `public-vn-v1` được dùng cho 4 lượt, mỗi lượt chạy 10 cấu hình A1–D1. Bản không dấu (xuất cục bộ tại `runs/public_vn_ascii_v2/after/queries_no_diacritics.jsonl`) viết thường, bỏ dấu, đổi đ thành d và giữ nguyên mã câu, đáp án, loại câu, cặp thứ tự. Bảng dưới đây tổng hợp kết quả D1 từ 4 lượt chạy (tệp chi tiết 10 cấu hình lưu trong `runs/public_vn_ascii_v2/`):
 
 | Câu và phiên bản | Hạng 1 ≥ 0,5 | Top 5 ≥ 0,5 | Hạng 1 ≥ 0,7 | Top 5 ≥ 0,7 | Đúng thứ tự | Báo nhầm | Từ chối nhầm |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Không dấu, bản cũ](../runs/public_vn_ascii_v2/before/ablation_ext_summary.md) | 6/10 | 7/10 | 6/10 | 7/10 | 2/2 | 0/2 | 0/10 |
-| [Không dấu, bản mới tắt khôi phục dấu](../runs/public_vn_ascii_v2/lexical/ablation_ext_summary.md) | 6/10 | 7/10 | 6/10 | 7/10 | 2/2 | 0/2 | 0/10 |
-| [Không dấu, bản mới bật khôi phục dấu](../runs/public_vn_ascii_v2/after/ablation_ext_summary.md) | **9/10** | **9/10** | **8/10** | **8/10** | 2/2 | 0/2 | 0/10 |
-| [Có dấu, bản mới](../runs/public_vn_ascii_v2/accented/ablation_ext_summary.md) | 9/10 | 9/10 | 8/10 | 8/10 | 2/2 | 0/2 | 0/10 |
+| Không dấu, bản cũ (`before/ablation_ext_summary.md`) | 6/10 | 7/10 | 6/10 | 7/10 | 2/2 | 0/2 | 0/10 |
+| Không dấu, bản mới tắt khôi phục dấu (`lexical/ablation_ext_summary.md`) | 6/10 | 7/10 | 6/10 | 7/10 | 2/2 | 0/2 | 0/10 |
+| Không dấu, bản mới bật khôi phục dấu (`after/ablation_ext_summary.md`) | **9/10** | **9/10** | **8/10** | **8/10** | 2/2 | 0/2 | 0/10 |
+| Có dấu, bản mới (`accented/ablation_ext_summary.md`) | 9/10 | 9/10 | 8/10 | 8/10 | 2/2 | 0/2 | 0/10 |
 
 Một kết quả cần đúng video và đạt ngưỡng tIoU với ít nhất một khoảng chuẩn. tIoU là thời lượng phần giao chia cho thời lượng phần hợp. Hai câu âm được chấm riêng. Cột đúng thứ tự chỉ tính hai câu có nhiều sự kiện. Bật khôi phục dấu gồm cả mô hình và bước đối chiếu với chữ trong video. Phép đo này chưa tách riêng mức đóng góp của hai bước đó.
 
 ## Bốn câu trượt ở hạng đầu của phiên bản cũ
 
-Các mốc tính bằng giây, theo [dự đoán cũ](../runs/public_vn_ascii_v2/before/D1.jsonl) và [dự đoán mới](../runs/public_vn_ascii_v2/after/D1.jsonl).
+Các mốc tính bằng giây, đối chiếu giữa dự đoán cũ (`runs/public_vn_ascii_v2/before/D1.jsonl`) và dự đoán mới (`runs/public_vn_ascii_v2/after/D1.jsonl`).
 
 | Câu | Nội dung | Trước | Sau | tIoU mới |
 |---|---|---|---|---:|
@@ -28,7 +28,7 @@ Các mốc tính bằng giây, theo [dự đoán cũ](../runs/public_vn_ascii_v2
 | PUB07 | Hai cảnh sát phát biểu | EXT01 · 53,400–58,933 | EXT03 · 10,500–17,267 | 0,564 |
 | PUB08 | Người dân làm thủ tục bưu điện | EXT02 · 19,967–27,633 | EXT02 · 81,533–88,033 | 0,000 |
 
-**PUB08 vẫn tính sai.** Dự đoán mới giống khi nhập có dấu. [Khung hình ở giây 82](../data/public_vn/thumbs/EXT02_0082.jpg) có cảnh làm giấy tờ, nhưng khoảng này nằm ngoài ba đáp án đã gán. Nhãn được giữ nguyên. PUB07 đạt ngưỡng 0,5 và chưa đạt 0,7.
+**PUB08 vẫn tính sai.** Dự đoán mới giống khi nhập có dấu. Khung hình `EXT02` ở giây 82 (`EXT02_0082.jpg` trong bộ đệm ảnh) có cảnh làm giấy tờ, nhưng khoảng này nằm ngoài ba đáp án đã gán. Nhãn được giữ nguyên. PUB07 đạt ngưỡng 0,5 và chưa đạt 0,7.
 
 ## Cách xử lý truy vấn
 
@@ -41,7 +41,7 @@ D1 đã thêm dấu cho 12/12 câu không dấu và bỏ qua bước này cho 12
 
 ## Độ bền với các cách gõ
 
-Cùng 12 câu được dùng lại cho từng kiểu nhập. Cột giữa lấy từ [lần chạy đầu đã có mô hình](../runs/public_vn_ascii_v2/first_pass/typing_variants.json), trước khi điều chỉnh cách nhận biết câu viết hoa và lời mở đầu. Cột cuối lấy từ [lần chạy cuối](../runs/public_vn_ascii_v2/typing_variants.json).
+Cùng 12 câu được dùng lại cho từng kiểu nhập. Cột giữa lấy từ lần chạy đầu đã có mô hình (`runs/public_vn_ascii_v2/first_pass/typing_variants.json`), trước khi điều chỉnh cách nhận biết câu viết hoa và lời mở đầu. Cột cuối lấy từ lần chạy sau (`runs/public_vn_ascii_v2/typing_variants.json`).
 
 | Kiểu nhập không dấu | Hạng 1 lần đầu ≥ 0,5 | Hạng 1 cuối ≥ 0,5 |
 |---|---:|---:|
@@ -49,7 +49,7 @@ Cùng 12 câu được dùng lại cho từng kiểu nhập. Cột giữa lấy 
 | Thêm “tim doan video” | 8/10 | 9/10 |
 | Giữ nguyên kiểu viết hoa thường | 9/10 | 9/10 |
 
-Ở cả ba kiểu nhập cuối, D1 đúng thứ tự 2/2 và báo nhầm 0/2. [Bộ kiểm tra biến thể hiện có](../runs/public_vn_ascii_v2/robustness_ext.json) đạt 9/10 khi bỏ dấu, 8/10 khi đổi cách diễn đạt và 4/4 khi đổi cú pháp thứ tự. Các biến thể xuất phát từ cùng một bộ câu nên không cộng gộp thành các mẫu độc lập.
+Ở cả ba kiểu nhập cuối, D1 đúng thứ tự 2/2 và báo nhầm 0/2. Bộ kiểm tra biến thể (`runs/public_vn_ascii_v2/robustness_ext.json`) đạt 9/10 khi bỏ dấu, 8/10 khi đổi cách diễn đạt và 4/4 khi đổi cú pháp thứ tự. Các biến thể xuất phát từ cùng một bộ câu nên không cộng gộp thành các mẫu độc lập.
 
 ## Thời gian và kiểm tra lại
 
@@ -62,7 +62,7 @@ Cùng 12 câu được dùng lại cho từng kiểu nhập. Cột giữa lấy 
 
 Mỗi lượt đo trên RTX 2070 gồm 5 lần làm nóng và 36 lần tính giờ theo 3 vòng xáo trộn. p95 lấy giá trị thứ 35 khi sắp tăng dần. So với cùng phiên bản tắt khôi phục dấu, trung vị tăng **16,9 ms** và p95 tăng **17,2 ms**. Thời gian gồm mã hóa câu và tìm kiếm cục bộ sau khi nạp mô hình. HTTP, phát video và lần nạp đầu nằm ngoài phép đo. Độ trễ dao động theo tải máy.
 
-[Đã kiểm tra lại](../runs/public_vn_ascii_v2/verification.json) 480 cặp truy vấn và cấu hình, 144 số đo độ trễ, mã băm, điểm từng câu và giới hạn mốc video. Điểm và mốc hạng đầu của cả 10 cấu hình trên câu có dấu giữ nguyên so với [lần trước](Bao-cao-Thu-nghiem-Public-VN.md). Kết quả chấm qua web trên [câu không dấu](../runs/public_vn_ascii_v2/after/web_benchmark.json) và [câu có dấu](../runs/public_vn_ascii_v2/accented/web_benchmark.json) khớp với dòng lệnh.
+Đã kiểm tra lại (`runs/public_vn_ascii_v2/verification.json`) 480 cặp truy vấn và cấu hình, 144 số đo độ trễ, mã băm, điểm từng câu và giới hạn mốc video. Điểm và mốc hạng đầu của cả 10 cấu hình trên câu có dấu giữ nguyên so với [lần trước](Bao-cao-Thu-nghiem-Public-VN.md). Kết quả chấm qua web trên câu không dấu (`runs/public_vn_ascii_v2/after/web_benchmark.json`) và câu có dấu (`runs/public_vn_ascii_v2/accented/web_benchmark.json`) khớp với dòng lệnh.
 
 ## Chạy lại bằng PowerShell
 

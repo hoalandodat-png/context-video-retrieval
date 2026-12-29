@@ -1,3 +1,3 @@
-"""Scene Intelligence Retrieval (SIR) — Truy xuất đoạn video dựa trên ngữ cảnh tiếng Việt."""
+"""Scene Intelligence Retrieval (SIR): truy xuất đoạn video tiếng Việt theo ngữ cảnh."""
 
-__version__ = "0.2.0"
+__version__ = "0.4.0"

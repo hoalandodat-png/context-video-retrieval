@@ -33,7 +33,7 @@ def test_five_vietnamese_ordering_patterns_and_k_event_chain() -> None:
         "mở sổ xanh",
         "kẹp tờ giấy vàng",
     ]
-    # Mẫu 2: Trước khi B, thì A -> [A, B] (không bị gán ngược!)
+    # Mẫu 2: Trước khi B, thì A -> [A, B] (giữ đúng chiều thời gian)
     assert parse_ordered_clauses("Trước khi kẹp tờ giấy vàng, thì mở sổ xanh") == [
         "mở sổ xanh",
         "kẹp tờ giấy vàng",

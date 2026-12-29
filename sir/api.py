@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from PIL import Image
 from pydantic import BaseModel
 
+from sir import __version__
 from sir.contracts import (
     ABCompareRequest,
     ABCompareResponse,
@@ -131,7 +132,7 @@ class AppRuntime:
         expected_enc = explicit_img_enc.encoder_id if explicit_img_enc is not None else None
         new_store = IndexStore.open(new_idx_dir, expected_encoder_id=expected_enc)
 
-        # Tái sử dụng bộ mã hóa đã nạp trên GPU nếu cùng model_id để chuyển chỉ mục trong < 10 ms!
+        # Dùng lại bộ mã hóa đã nạp trên GPU nếu cùng model_id để không phải nạp lại.
         enc_id = str(new_store.manifest["encoder_id"])
         if explicit_img_enc is not None:
             img_enc = explicit_img_enc
@@ -227,7 +228,7 @@ def create_app(
 
     api = FastAPI(
         title="Scene Intelligence Retrieval API",
-        version="1.0.0",
+        version=__version__,
         description="Tìm đoạn video tiếng Việt cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
     )
     api.state.runtime = runtime

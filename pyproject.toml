@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scene-intelligence-retrieval"
-version = "1.0.0"
+version = "0.4.0"
 description = "Local Vietnamese video moment retrieval across visual frames, speech (PhoWhisper), and scene text (PP-OCRv5 + VietOCR)."
 readme = "README.md"
 license = { text = "Apache-2.0" }

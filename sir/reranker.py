@@ -181,7 +181,7 @@ def train_pairwise_reranker(
 
     def _loss_and_grad(vec: np.ndarray) -> tuple[float, np.ndarray]:
         margins = logit_scale * (diffs @ vec)
-        # log(1 + exp(-margins)) bền số học
+        # log(1 + exp(-margins)) ổn định khi margin lớn
         loss_vec = np.logaddexp(0.0, -margins)
         data_loss = float(np.dot(norm_pw, loss_vec))
         reg_loss = 0.5 * l2_reg * float(np.sum((vec - PRIOR_WEIGHTS) ** 2))

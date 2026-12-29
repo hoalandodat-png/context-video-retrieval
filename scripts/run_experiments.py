@@ -1,10 +1,10 @@
-"""Trình chạy thí nghiệm Ablation Dev, khảo sát ngoài miền Ext và chấm khóa Test.
+"""Chạy đánh giá A1..D1 cho tập Dev, tập công khai Ext và chế độ khóa Test.
 
-Đặc biệt: Ở chế độ `--locked-test`, xuất chính xác 3 khối TSV khớp từng ô màu vàng của sheet `Lần chạy`
-trong `Theo-doi-Scene-Intelligence-Retrieval.xlsx` (không chạm vào các cột công thức `L`, `P`, `W`):
-1. `Lanchay_C7_K78_status.tsv`  -> Dán vào `Lần chạy!C7:K78`
-2. `Lanchay_M7_O78_latency.tsv` -> Dán vào `Lần chạy!M7:O78` (3 vòng độ trễ D1 tính bằng giây)
-3. `Lanchay_Q7_V66_metrics.tsv` -> Dán vào `Lần chạy!Q7:V66` (`VR@5, R@5@0.5, R@1@0.5, R@5@0.7, R@1@0.7, Order@1`)
+Ở chế độ `--locked-test`, xuất 3 tệp TSV tổng hợp trạng thái, độ trễ (3 vòng, đơn vị giây)
+và chỉ số cho từng câu dương (`VR@5, R@5@0.5, R@1@0.5, R@5@0.7, R@1@0.7, Order@1`):
+1. `Lanchay_C7_K78_status.tsv`
+2. `Lanchay_M7_O78_latency.tsv`
+3. `Lanchay_Q7_V66_metrics.tsv`
 """
 
 from __future__ import annotations
@@ -154,10 +154,10 @@ def _run_ablation_suite(
         if external:
             name = "ablation_ext_summary"
             md_lines[:0] = [
-                f"# Khảo sát ngoài miền trên `{store.version}`",
+                f"# Đánh giá trên `{store.version}`",
                 "",
                 f"Bộ `{labels_path.name}` gồm {len(labels)} truy vấn trên {len(store.videos)} video. "
-                "Kết quả được báo cáo riêng với tập Test nghiệm thu.",
+                "Kết quả trên bộ công khai, báo cáo tách riêng khỏi tập Test tự quay.",
                 "",
             ]
             md_lines += [
@@ -269,7 +269,7 @@ def run_locked_test_for_excel(
         ]
         (out_dir / "Lanchay_C7_K78_status.tsv").write_text("\n".join(b1_lines) + "\n", encoding="utf-8")
 
-        # Khối 2: M7:O78 (D1 lần 1, D1 lần 2, D1 lần 3 — đơn vị giây)
+        # Khối 2: M7:O78 (D1 lần 1, D1 lần 2, D1 lần 3, đơn vị giây)
         b2_lines = [
             "\t".join(f"{val:.6f}" for val in per_qid_rounds_s[lbl.qid])
             for lbl in labels
@@ -308,7 +308,7 @@ def run_locked_test_for_excel(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Chạy Ablation Dev, khảo sát Ext hoặc chấm khóa Test xuất TSV Excel")
+    parser = argparse.ArgumentParser(description="Chạy đánh giá A1..D1 cho Dev, Ext hoặc chấm khóa Test xuất TSV")
     parser.add_argument("--mode", choices=["dev-ablation", "ext-ablation", "locked-test"], required=True)
     parser.add_argument("--index", required=True)
     parser.add_argument("--labels", required=True)

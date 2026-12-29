@@ -64,7 +64,7 @@ def synthetic_env(tmp_path: Path):
     ]
 
     evidences = [
-        # ASR trên V01 dùng để test Hybrid Semantic ASR (diễn đạt lại không trùng từ khóa!)
+        # ASR trên V01 dùng để test Hybrid Semantic ASR (diễn đạt lại không trùng từ khóa)
         RawEvidenceRecord("V01", "ASR", 4_000, 9_000, "học phí kỳ này đã đóng xong"),
         # Đồng tham chiếu / chỉ xuất qua vành đai ngữ cảnh ±4s trên V02:
         # Thẻ OCR "CÂY HƯƠNG THẢO" hiện ở [10s, 11.5s), ngay sau đó ở [13s, 16s) lời thoại nói "Cây này vừa chuyển chỗ"
@@ -73,7 +73,7 @@ def synthetic_env(tmp_path: Path):
         # Thẻ mã số "ĐỀ SỐ 12" trên V01 lúc [12s, 15s) để kiểm thử lọc câu âm đổi số ("ĐỀ SỐ 15")
         RawEvidenceRecord("V01", "OCR", 12_000, 15_000, "ĐỀ SỐ 12", conf=0.96, bbox=[0.2, 0.2, 0.5, 0.3]),
     ]
-    # Thêm 6 dòng watermark logo tĩnh (> 60% số dòng OCR của V01) -> phải bị lọc bỏ tự động!
+    # Thêm 6 dòng watermark logo tĩnh (> 60% số dòng OCR của V01) để kiểm tra bộ lọc bỏ tự động
     for sec_wm in (2, 10, 20, 30, 40, 50):
         evidences.append(
             RawEvidenceRecord("V01", "OCR", sec_wm * 1000, sec_wm * 1000 + 1000, "LOGO_KENH_CO_DINH", conf=0.99)
@@ -172,7 +172,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert hybrid_hit.status == "ok"
     assert hybrid_hit.hits[0].vid == "V01"
 
-    # 3. DANTE DP cho câu thuận 2 vế, câu đảo ngược (trả excluded_by_ordering), và chuỗi k = 3 sự kiện!
+    # 3. DANTE DP cho câu thuận 2 vế, câu đảo ngược (trả excluded_by_ordering) và chuỗi k = 3 sự kiện
     cfg_d1 = ExperimentConfig(
         config_id="D1",
         enable_image=True,
@@ -218,7 +218,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     a1, a2, a3 = chain3_resp.hits[0].anchors_ms
     assert a1 < a2 < a3
 
-    # 4. Kẹp biên chuyển cảnh PySceneDetect trên V02 (vết cắt tại 26.000 ms không cho C2 loang qua 26.000 ms!)
+    # 4. Kẹp biên chuyển cảnh PySceneDetect trên V02 (vết cắt tại 26.000 ms không cho C2 loang qua 26.000 ms)
     shot_resp = search_index(
         store, "rót nước trà đào vào cốc thủy tinh", cfg_d1, image_encoder=enc, text_encoder=enc
     )
@@ -243,7 +243,7 @@ def test_contextual_halo_hybrid_asr_dante_dp_and_negative_rejection(synthetic_en
     assert cross_modal.hits[0].vid == "V01"
     assert cross_modal.hits[0].anchors_ms[0] < cross_modal.hits[0].anchors_ms[1]
 
-    # 7. Kiểm tra biên cứng khoảng cách hai hành động (b - a <= max_event_gap_ms đạt vs b - a > max_event_gap_ms bị loại!)
+    # 7. Kiểm tra biên khoảng cách hai hành động (b - a <= max_event_gap_ms đạt vs > max_event_gap_ms bị loại)
     # Sự kiện 1 kết thúc neo muộn nhất tại 36.000 ms (hoặc 37.000 ms), sự kiện 3 bắt đầu neo sớm nhất tại 49.000 ms
     far_pair = search_index(
         store,

@@ -42,7 +42,7 @@ R@1 và R@5 xét đoạn đúng video và đủ tỉ lệ giao trên hợp theo 
 
 Sau khi lưu bốn lượt chấm, chạy [LOVO-CV 24 lượt](../benchmarks/ext_vn24/reranker_cv_report.json) với 48 câu đơn sự kiện, mỗi câu có hai dạng nhập. Kết quả ngoài mẫu trên tập ứng viên đạt **87/96** ở tIoU ≥ 0,5 và **66/96** ở tIoU ≥ 0,7. Trọng số ban đầu tương ứng đạt **87/96** và **66/96**.
 
-Mỗi lượt loại khỏi huấn luyện các câu có đáp án trong video giữ lại. Một câu khớp nhiều video được chấm đúng một lần theo mã đích nhỏ nhất. Toàn bộ video vẫn tham gia truy xuất ứng viên. Bộ xếp hạng nhận trực tiếp 10 đặc trưng từ hàm tìm kiếm, dùng tối đa 20 ứng viên và tắt cổng từ chối trong bước kiểm định. Câu thứ tự và câu âm chỉ tham gia phép đo toàn trình.
+Mỗi lượt loại khỏi huấn luyện các câu có đáp án trong video giữ lại. Một câu khớp nhiều video được chấm đúng một lần theo mã đích nhỏ nhất. Toàn bộ video vẫn tham gia truy xuất ứng viên. Bộ xếp hạng nhận trực tiếp 10 đặc trưng từ hàm tìm kiếm, dùng tối đa 20 ứng viên và tắt cổng từ chối trong bước kiểm định. Câu thứ tự và câu âm chỉ tham gia phép đo trên bộ đầy đủ.
 
 [Trọng số khớp trên toàn bộ 24 video](../benchmarks/ext_vn24/reranker_d1_ext_vn24.json) được lưu riêng. Nhóm `end_to_end` trong báo cáo huấn luyện đánh giá lại chính bộ câu đã dùng để khớp trọng số. Web và các bảng ở đầu trang vẫn dùng trọng số Ext-VN-12.
 

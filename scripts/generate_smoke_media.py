@@ -33,7 +33,7 @@ def generate_synthetic_60s_mp4(out_mp4: Path, duration_sec: int = 60) -> Path:
             if sec < 28:
                 bg = (236, 242, 245)  # Cảnh 1: Bàn học sáng
             else:
-                bg = (28, 68, 82)     # Cảnh 2: Góc sổ xanh đậm (hard cut tại 28s cho PySceneDetect!)
+                bg = (28, 68, 82)     # Cảnh 2: Góc sổ xanh đậm (cắt cảnh cứng tại giây 28)
             img = Image.new("RGB", (640, 360), color=bg)
             draw = ImageDraw.Draw(img)
 

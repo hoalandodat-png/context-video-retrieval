@@ -132,7 +132,7 @@ def test_reversal_pair_p01_invariants_and_excel_tsv_export(tmp_path: Path) -> No
     tsv_file = tmp_path / "D1_test.tsv"
     export_excel_tsv(scores, tsv_file)
     rows = [line.split("\t") for line in tsv_file.read_text(encoding="utf-8").strip().splitlines()]
-    # Dòng T001 (order) có cột order_at_1 (index 8) == '1'; dòng T002 (image) và T062 (none) bắt buộc ĐỂ TRỐNG ''!
+    # Dòng T001 (order) có cột order_at_1 (index 8) == '1'; dòng T002 (image) và T062 (none) để trống ''
     assert rows[1][8] == "1"
     assert rows[2][8] == ""
     assert rows[3][8] == ""

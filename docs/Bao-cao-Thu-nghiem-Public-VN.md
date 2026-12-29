@@ -4,7 +4,7 @@
 
 **Kết quả ngày 28/12/2026.** Với cấu hình D1, số câu tìm đúng đoạn ở hạng đầu tăng từ **2/10 lên 9/10** tại ngưỡng tIoU 0,5. Cả hai câu mô tả thứ tự sự kiện đều đúng mốc. Hệ thống từ chối đúng cả hai câu không có đáp án.
 
-Đây là kết quả **khảo sát trong quá trình phát triển**. Nhóm 12 câu này đã được dùng để phân tích lỗi và sửa thuật toán nên chưa cho biết mức độ chính xác trên video mới. Bộ này có 4 video, khác với bộ Ext-VN-12 dự kiến có 12 video. Kết quả nghiệm thu trên 72 câu Test tự quay vẫn để trống.
+Đây là kết quả **thử nghiệm trong quá trình phát triển**. Nhóm 12 câu này đã được dùng để phân tích lỗi và sửa thuật toán nên chưa cho biết mức độ chính xác trên video mới. Bộ này có 4 video, trước khi mở rộng sang Ext-VN-12 và Ext-VN-24. Kết quả trên 72 câu Test tự quay vẫn để trống.
 
 ## 1. Phương pháp đo
 
@@ -25,7 +25,7 @@ Trong 10 câu có đáp án, có 3 câu về chữ trên hình, 3 câu về lờ
 
 VR@5 ít có giá trị phân biệt vì kho chỉ có bốn video. Kết quả 0/2 báo nhầm cũng chưa đủ để ước tính tỷ lệ báo nhầm trên một kho lớn.
 
-**Độ trễ D1.** Trên máy dùng RTX 2070, p95 là **97,8 ms**. Sau 5 lượt làm nóng, chương trình xáo trộn 12 câu trong 3 vòng rồi lấy phần tử thứ 35 của [36 số đo tăng dần, đơn vị giây](../runs/public_vn_v1/D1_latency_s.json). Phép đo bao gồm mã hóa câu và tìm kiếm cục bộ. Tải mô hình, HTTP, tải video và thời gian tua trên trình duyệt nằm ngoài phép đo.
+**Độ trễ D1.** Trên máy dùng RTX 2070, p95 là **97,8 ms**. Sau 5 lượt làm nóng, chương trình xáo trộn 12 câu trong 3 vòng rồi lấy phần tử thứ 35 của 36 số đo tăng dần (đơn vị giây, xuất cục bộ tại `runs/public_vn_v1/D1_latency_s.json`). Phép đo bao gồm mã hóa câu và tìm kiếm cục bộ. Tải mô hình, HTTP, tải video và thời gian tua trên trình duyệt nằm ngoài phép đo.
 
 ## 2. Nguyên nhân lỗi và cách sửa
 
@@ -51,10 +51,10 @@ Các mốc dưới đây tính bằng giây. Cột tIoU ghi mức khớp tốt n
 | PUB08 | Người dân làm thủ tục bưu điện | EXT02 · 81,533–88,033 | 0,000 | Cần rà soát |
 | PUB09 | Tuyên thệ rồi nhắc tuổi | EXT04 · 35,906–47,870 | 0,942 | Đúng hai mốc 39,440 và 45,568 |
 | PUB10 | Lượng hồ sơ thường ngày rồi cao điểm | EXT01 · 74,050–85,886 | 0,947 | Đúng hai mốc 77,904 và 84,000 |
-| PUB11 | Đảo thứ tự PUB10 | Không trả đoạn | — | Từ chối đúng |
-| PUB12 | Lệ phí và số thẻ sai | Không trả đoạn | — | Từ chối đúng |
+| PUB11 | Đảo thứ tự PUB10 | Không trả đoạn | - | Từ chối đúng |
+| PUB12 | Lệ phí và số thẻ sai | Không trả đoạn | - | Từ chối đúng |
 
-**PUB08 cần kiểm tra độc lập.** [Khung hình EXT02 ở giây 82](../data/public_vn/thumbs/EXT02_0082.jpg) cho thấy người dân đang làm giấy tờ tại bàn tư vấn dịch vụ bưu chính. Ba khoảng chuẩn hiện có là EXT01 từ 16–34 giây và 95–120 giây, EXT02 từ 8–27 giây. Dự đoán không giao với các khoảng này và vẫn được tính là sai. Nên xem lại toàn cảnh trước khi quyết định có bổ sung đáp án ở phiên bản nhãn tiếp theo hay không.
+**PUB08 cần kiểm tra độc lập.** Khung hình `EXT02` ở giây 82 (`EXT02_0082.jpg` trong bộ đệm ảnh) cho thấy người dân đang làm giấy tờ tại bàn tư vấn dịch vụ bưu chính. Ba khoảng chuẩn hiện có là EXT01 từ 16–34 giây và 95–120 giây, EXT02 từ 8–27 giây. Dự đoán không giao với các khoảng này và vẫn được tính là sai. Nên xem lại toàn cảnh trước khi quyết định có bổ sung đáp án ở phiên bản nhãn tiếp theo hay không.
 
 Cặp PUB_P02 có đủ câu thuận và đảo, cả hai đều đạt. PUB_P01 chỉ có câu thuận PUB09. Báo cáo JSON ghi `null` cho cặp thiếu, còn PUB09 vẫn được chấm Order@1.
 
@@ -68,10 +68,10 @@ Dùng [bộ sinh biến thể](../scripts/run_robustness_and_error_report.py) v�
 | Thêm cụm dẫn “Khúc video quay cảnh…” | 8/10 | 8/10 | 2/2 |
 | Viết lại với “sau khi” và “trước khi” | 4/4 | 4/4 | 4/4 |
 
-Khi bỏ dấu, PUB04, PUB06, PUB07 và PUB08 trượt ở hạng đầu. Bộ từ đồng nghĩa hiện chưa khớp từ nào trong 10 câu gốc nên cả 10 biến thể ở hàng thứ hai chỉ thêm cụm dẫn. [Xem câu biến thể và từng kết quả](../runs/public_vn_v1/robustness_ext.json).
+Khi bỏ dấu, PUB04, PUB06, PUB07 và PUB08 trượt ở hạng đầu. Bộ từ đồng nghĩa hiện chưa khớp từ nào trong 10 câu gốc nên cả 10 biến thể ở hàng thứ hai chỉ thêm cụm dẫn (chi tiết từng câu được xuất cục bộ tại `runs/public_vn_v1/robustness_ext.json`).
 
-## 5. Tệp kiểm chứng
+## 5. Tệp kiểm chứng cục bộ
 
-- [Bảng điểm 10 cấu hình](../runs/public_vn_v1/ablation_ext_summary.md) và [mã băm của chỉ mục, nhãn, mã nguồn, cấu hình](../runs/public_vn_v1/ablation_ext_summary.json).
-- [Dự đoán D1 ban đầu](../runs/public_vn_baseline/D1.jsonl) và [dự đoán sau chỉnh sửa](../runs/public_vn_v1/D1.jsonl). Mỗi dòng chứa nhãn, kết quả trả về và điểm từng câu.
-- [Hướng dẫn chạy lại trên PowerShell](Huong-dan-Chay-Du-an.md). Thư mục `runs` lưu cục bộ. Khi lưu trữ báo cáo, cần giữ kèm các tệp kết quả này.
+- Bảng điểm 10 cấu hình (`runs/public_vn_v1/ablation_ext_summary.md`) và mã băm của chỉ mục, nhãn, mã nguồn, cấu hình (`runs/public_vn_v1/ablation_ext_summary.json`).
+- Dự đoán D1 ban đầu (`runs/public_vn_baseline/D1.jsonl`) và dự đoán sau chỉnh sửa (`runs/public_vn_v1/D1.jsonl`). Mỗi dòng chứa nhãn, kết quả trả về và điểm từng câu.
+- [Hướng dẫn chạy lại trên PowerShell](Huong-dan-Chay-Du-an.md). Thư mục `runs/` nằm trong `.gitignore` để giữ kho mã nhẹ; khi cần tái lập đầy đủ, chạy lại các lệnh trong hướng dẫn.

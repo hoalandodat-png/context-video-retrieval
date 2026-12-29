@@ -59,7 +59,7 @@ def test_audit_manifests_and_48h_blind_relabel_agreement() -> None:
                 GroundTruthSpan(
                     vid="V02",
                     start_ms=16_000,
-                    end_ms=28_000,  # tIoU = 8/18 = 0.444 < 0.7 -> phải bị gắn cờ review!
+                    end_ms=28_000,  # tIoU = 8/18 = 0.444 < 0.7 -> gắn cờ cần xem lại
                     events_ms=[(16_000, 19_000), (21_000, 28_000)],
                 )
             ],
@@ -113,7 +113,7 @@ def test_experiment_runner_outputs_exact_excel_lanchay_3_tsv_blocks(tmp_path: Pa
     summary = run_locked_test_for_excel(idx_dir, labels_file, root / "configs", out_runs)
     assert summary["pair_results"]["P01"] is True
 
-    # Kiểm tra chính xác số cột và quy tắc để trống Order@1 trên 3 tệp TSV dán vào sheet `Lần chạy`
+    # Kiểm tra số cột và quy tắc để trống Order@1 trên 3 tệp TSV tổng hợp
     b1_rows = [r.split("\t") for r in (out_runs / "Lanchay_C7_K78_status.tsv").read_text("utf-8").splitlines()]
     b2_rows = [r.split("\t") for r in (out_runs / "Lanchay_M7_O78_latency.tsv").read_text("utf-8").splitlines()]
     b3_rows = [r.split("\t") for r in (out_runs / "Lanchay_Q7_V66_metrics.tsv").read_text("utf-8").splitlines()]

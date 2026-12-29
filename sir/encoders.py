@@ -1,7 +1,7 @@
-"""Bộ điều hợp mô hình (Lazy Import) cho GPU 8 GB VRAM & Bộ mã hóa giả lập tất định cho kiểm thử CPU.
+"""Bộ bọc mô hình (lazy import) cho GPU 8 GB VRAM và bộ mã hóa giả lập tất định cho kiểm thử CPU.
 
-Mọi thư viện nặng (`torch`, `transformers`, `silero_vad`, `scenedetect`) chỉ được nạp bên trong
-phương thức khởi tạo/chạy thực tế để `sir.evaluate`, `sir.check` và `pytest` khởi động tức thì trên CPU.
+Các thư viện nặng (`torch`, `transformers`, `silero_vad`, `scenedetect`) chỉ được import khi cần
+để `sir.evaluate`, `sir.check` và `pytest` chạy nhanh trên CPU.
 """
 
 from __future__ import annotations

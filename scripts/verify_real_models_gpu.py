@@ -120,7 +120,7 @@ def main() -> None:
         vecs_3 = vn_emb.encode_texts(
             [
                 "Chi phí đã được thanh toán.",          # Câu thoại gốc V14
-                "Tiền mua hàng đã trả hoàn tất.",       # Câu truy vấn diễn đạt lại (0 từ trùng!)
+                "Tiền mua hàng đã trả hoàn tất.",       # Câu truy vấn diễn đạt lại (0 từ trùng)
                 "Cất chiếc mũ rộng vành vào ba lô.",   # Câu nhiễu không liên quan (V28)
             ]
         )

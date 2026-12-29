@@ -2,7 +2,7 @@
 
 - Nạp danh sách mã câu (`D001–D048`, `T001–T072`), video gợi ý, nhóm câu và cờ gán lại 48h.
 - Hỗ trợ 3 chế độ ghi tách biệt: `dev` (`labels/dev.jsonl`), `test` (`labels/test.jsonl`),
-  và `relabel_48h` (`labels/relabel_48h.jsonl` — ẩn mốc gán lần đầu để đo độ đồng thuận `tIoU`).
+  và `relabel_48h` (`labels/relabel_48h.jsonl`, ẩn mốc gán lần đầu để đo độ đồng thuận `tIoU`).
 - Phát video MP4 qua HTTP 206 Byte-Range.
 """
 
@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 import uvicorn
 
+from sir import __version__
 from sir.contracts import QueryKind, QueryLabel
 from sir.drive_media import (
     DriveMediaError,
@@ -92,8 +93,8 @@ def _load_specs_from_json_schema(schema_path: Path) -> tuple[list[QuerySlotSpec]
 
 
 def load_specs_from_excel(xlsx_path: Path) -> tuple[list[QuerySlotSpec], dict[str, SceneScriptInfo]]:
-    """Đọc trực tiếp sheet `Gán nhãn` và `Cảnh quay` từ tệp `.xlsx` (hoặc `thesis_brain/*.xlsx`),
-    và tự động lùi về cấu trúc công khai `configs/labeler_slots_schema.json` khi chạy trên bản clone GitHub / CI.
+    """Đọc danh sách mã câu và kịch bản cảnh từ tệp `.xlsx` (hoặc `thesis_brain/*.xlsx`),
+    lùi về `configs/labeler_slots_schema.json` khi không có tệp bảng tính.
     """
     actual_xlsx = xlsx_path
     if not actual_xlsx.is_file():
@@ -253,7 +254,7 @@ def create_labeler_app(
             return l_dir / "relabel_48h.jsonl"
         raise HTTPException(status_code=422, detail=f"Chế độ không hợp lệ: {mode}")
 
-    app = FastAPI(title="SIR Web Labeling Studio", version="0.2.0")
+    app = FastAPI(title="SIR Labeler", version=__version__)
     html_path = Path(__file__).resolve().parent / "static" / "labeler.html"
 
     @app.get("/", response_class=HTMLResponse)
@@ -265,8 +266,8 @@ def create_labeler_app(
         target_file = _target_jsonl(mode)
         saved_map = _read_existing_jsonl_map(target_file)
 
-        # Ở chế độ Gán lại mù sau 48 giờ: nạp sẵn nội dung câu hỏi `query` từ bản gốc (nếu đã viết),
-        # NHƯNG TUYỆT ĐỐI XÓA TRẮNG `answers` gốc để người gán không nhìn thấy mốc thời gian cũ!
+        # Chế độ gán lại mù sau 48 giờ: giữ lại nội dung câu hỏi gốc nếu đã nhập,
+        # nhưng bỏ trống answers để người gán không nhìn thấy mốc thời gian cũ.
         blind_prompts: dict[str, str] = {}
         if mode == "relabel_48h":
             for src_file in (l_dir / "dev.jsonl", l_dir / "test.jsonl"):
@@ -355,7 +356,7 @@ def create_labeler_app(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Khởi chạy SIR Web Labeling Studio trên 127.0.0.1")
+    parser = argparse.ArgumentParser(description="Chạy công cụ gán nhãn mốc thời gian trên 127.0.0.1")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8010)
     args = parser.parse_args()

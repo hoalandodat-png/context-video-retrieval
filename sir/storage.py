@@ -1,4 +1,4 @@
-"""Lưu trữ chỉ mục bất biến theo phiên bản (`index/<version>/`) và cổng kiểm Fail-Closed.
+"""Lưu trữ chỉ mục theo phiên bản (`index/<version>/`) và kiểm tra toàn vẹn trước khi mở.
 
 Thành phần trong mỗi thư mục chỉ mục:
 - `index.db`           : SQLite chứa `meta`, `videos`, `shots` (PySceneDetect), `frames`, `windows`,
@@ -138,8 +138,8 @@ def preprocess_ocr_records(
     cleaned: list[RawEvidenceRecord] = []
     for vid, items in by_vid.items():
         items.sort(key=lambda r: (r.start_ms, r.end_ms))
-        # Đếm theo số mốc khung hình phân biệt (distinct start_ms) trên chuỗi đã gấp dấu ASCII
-        # để phát hiện chính xác banner/logo cố định kể cả khi mỗi khung có 4-5 dòng chữ khác nhau!
+        # Đếm theo số mốc khung hình phân biệt (distinct start_ms) trên chuỗi đã bỏ dấu
+        # để lọc đúng banner/logo cố định kể cả khi mỗi khung có nhiều dòng chữ.
         def _wm_key(raw: str) -> str:
             folded = " ".join(fold_vietnamese_ascii(raw).split())
             alnum = re.sub(r"[^a-z0-9]+", "", folded)
@@ -617,7 +617,7 @@ class IndexStore:
             for idx_i, fr in enumerate(frame_rows):
                 if int(fr["vector_row"]) != idx_i or int(fr["frame_id"]) != idx_i:
                     raise IndexIntegrityError(
-                        f"Vi phạm bất biến vector_row == frame_id == thứ tự hàng tại vị trí {idx_i}"
+                        f"Lệch vector_row / frame_id tại vị trí {idx_i}"
                     )
 
             videos: dict[str, VideoRecord] = {}

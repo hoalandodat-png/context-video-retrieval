@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Scene Intelligence Retrieval — Tìm đoạn video tiếng Việt</title>
+<title>Scene Intelligence Retrieval · Tìm đoạn video tiếng Việt</title>
 <style>
   :root {
     --bg: #f3f7f8;
@@ -296,7 +296,7 @@
 
     <div class="compare-panel" id="compareBox">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <strong style="font-size:0.88rem" id="compareTitle">So sánh cạnh nhau: —</strong>
+        <strong style="font-size:0.88rem" id="compareTitle">So sánh cạnh nhau</strong>
         <button type="button" class="secondary small" id="closeCompareBtn">Đóng</button>
       </div>
       <video id="comparePlayer" controls preload="metadata" style="max-height:240px"></video>
@@ -534,7 +534,7 @@ function renderResponse(data) {
   renderTimingsAndWeights(data);
 
   if (data.status === 'no_match') {
-    line.innerHTML = `Kết quả [<code>${data.config_id}</code>]: <strong>no_match (Từ chối trả kết quả)</strong> · Lý do chẩn đoán: <code>${data.diagnostic_reason}</code> · Top video trước cổng: <code>${(data.pre_gate_top_videos || []).join(', ') || '—'}</code>`;
+    line.innerHTML = `Kết quả [<code>${data.config_id}</code>]: <strong>no_match (Từ chối trả kết quả)</strong> · Lý do chẩn đoán: <code>${data.diagnostic_reason}</code> · Top video trước cổng: <code>${(data.pre_gate_top_videos || []).join(', ') || '-'}</code>`;
     return;
   }
   line.innerHTML = `Tìm thấy <strong>${data.hits.length}</strong> đoạn · Cấu hình <code>${data.config_id}</code> · Chỉ mục <code>${data.index}</code> · Tách vế: <strong>${escapeText(data.clauses.join(' → '))}</strong>`;
@@ -589,7 +589,7 @@ function renderResponse(data) {
 document.getElementById('runAbBtn').onclick = async () => {
   const q = document.getElementById('queryInput').value.trim();
   const out = document.getElementById('abOutput');
-  if (!q) { out.innerHTML = '<p style="color:#c85a3b">Hãy nhập câu truy vấn vào ô tìm kiếm trước!</p>'; return; }
+  if (!q) { out.innerHTML = '<p style="color:#c85a3b">Hãy nhập câu truy vấn vào ô tìm kiếm trước.</p>'; return; }
   out.innerHTML = 'Đang chạy đối chứng song song...';
   const leftId = document.getElementById('abLeftSel').value;
   const rightId = document.getElementById('abRightSel').value;
@@ -634,7 +634,7 @@ function renderBenchmark(out, data) {
   summary.textContent = `${data.index} · ${data.total_queries} câu · ${data.label_file}` +
     (data.no_diacritics ? ` · Không dấu · D1 đã thêm dấu cho ${d1.restored_queries}/${data.total_queries} câu` : ' · Câu gốc') +
     (d1.unavailable_queries ? ` · ${d1.unavailable_queries} câu D1 thiếu mô hình thêm dấu` : '') +
-    (data.split === 'ext' ? ' · Khảo sát ngoài miền, không dùng để nghiệm thu.' : '');
+    (data.split === 'ext' ? ' · Bộ công khai, báo cáo tách khỏi tập Test.' : '');
   const scroll = document.createElement('div');
   scroll.className = 'bench-scroll';
   scroll.innerHTML = `<table class="lab-table">

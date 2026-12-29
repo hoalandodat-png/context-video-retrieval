@@ -1,5 +1,5 @@
 config_id: C2
-description: "C1 + Tinh chỉnh biên 1 giây có kẹp vết cắt cảnh PySceneDetect"
+description: "C1 + Tinh chỉnh biên 1 giây kẹp theo vết cắt cảnh PySceneDetect"
 enable_image: true
 enable_asr: true
 enable_ocr: true

@@ -48,7 +48,7 @@ def test_labeler_syncs_120_excel_slots_and_enforces_48h_blind_relabeling(tmp_pat
     )
     assert r_save.status_code == 200
 
-    # Nếu cố tình ghi sai nhóm/cặp so với sổ Excel (vd gán D002 thành kind='none') -> bị chặn 422!
+    # Nếu ghi sai nhóm/cặp so với bảng cấu trúc (vd gán D002 thành kind='none') -> trả 422
     r_bad = client.post(
         "/api/labeler/save",
         json={
@@ -65,7 +65,7 @@ def test_labeler_syncs_120_excel_slots_and_enforces_48h_blind_relabeling(tmp_pat
     )
     assert r_bad.status_code == 422
 
-    # Khi mở chế độ `relabel_48h`: chỉ hiển thị đúng 20 câu, có sẵn câu hỏi của D002 nhưng ẨN HOÀN TOÀN mốc 34000-40000!
+    # Ở chế độ `relabel_48h`: hiển thị đúng 20 câu, giữ câu hỏi của D002 nhưng ẩn mốc 34000-40000
     r_blind = client.get("/api/labeler/state?mode=relabel_48h")
     assert r_blind.status_code == 200
     b_data = r_blind.json()

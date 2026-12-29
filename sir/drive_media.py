@@ -1,8 +1,8 @@
 """Quản lý nạp và đệm Video / Ảnh thu nhỏ từ Google Drive ra bộ đệm ngoài dự án (`sir.drive_media`).
 
 Mục tiêu thiết kế:
-- Tách toàn bộ tệp phương tiện nặng (`.mp4`, `.zip` ảnh thu nhỏ) ra một thư mục Google Drive duy nhất
-  được khai báo tại `configs/drive_media.json`, giúp thư mục dự án nhẹ tuyệt đối (~20–25 MB).
+- Tách tệp phương tiện (`.mp4`, `.zip` ảnh thu nhỏ) ra một thư mục Google Drive riêng
+  khai báo tại `configs/drive_media.json` để giữ thư mục mã nguồn gọn.
 - Mỗi khi chạy dự án (`uvicorn sir.api:app`, `sir.labeler`, `scripts/sync_drive_media.py`), hệ thống tự động
   kiểm tra bộ đệm bên ngoài dự án (`%LOCALAPPDATA%\\SceneIntelligenceRetrieval\\media_cache` hoặc biến môi trường
   `SIR_MEDIA_CACHE_DIR`), tự tải theo yêu cầu (on-demand) từ Google Drive, kiểm chứng mã băm `SHA-256`
@@ -26,6 +26,8 @@ import threading
 import urllib.parse
 import urllib.request
 import zipfile
+
+from sir import __version__
 
 _LOG = logging.getLogger(__name__)
 _GLOBAL_LOCK = threading.Lock()
@@ -187,7 +189,7 @@ def _download_via_https(file_id: str, part_path: Path, timeout: int = 180) -> bo
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SceneIntelligenceRetrieval/0.3"
+        "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) SceneIntelligenceRetrieval/{__version__}"
     }
     urls = [
         f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",

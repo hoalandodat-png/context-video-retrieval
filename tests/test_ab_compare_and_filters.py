@@ -24,7 +24,7 @@ def test_multibox_watermark_filter_and_evidence_compaction() -> None:
         raw_ocr.append(RawEvidenceRecord("V01", "OCR", sec * 1000, sec * 1000 + 1000, f"PHU DE {sec}", conf=0.88))
 
     cleaned = preprocess_ocr_records(raw_ocr)
-    # Banner và logo dao động dấu / khoảng trắng xuất hiện ở 6/6 khung hình (100% > 60%) phải bị lọc sạch!
+    # Banner và logo dao động dấu / khoảng trắng xuất hiện ở 6/6 khung hình (100% > 60%) bị lọc bỏ
     assert all("BƯU ĐIỆN" not in r.raw_text and "VOA" not in r.raw_text.upper() for r in cleaned)
     assert len(cleaned) == 12
 

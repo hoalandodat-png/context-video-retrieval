@@ -128,7 +128,7 @@ class ExperimentConfig(BaseModel):
 
 
 class ChannelVote(BaseModel):
-    """Giải phẫu đóng góp điểm số & thứ hạng của từng nhánh trên một đoạn kết quả."""
+    """Điểm đóng góp và thứ hạng của từng kênh cho một đoạn kết quả."""
 
     channel: str
     rank: int = Field(..., ge=1)
@@ -139,7 +139,7 @@ class ChannelVote(BaseModel):
 
 
 class StageTimings(BaseModel):
-    """Vi phân độ trễ thực thi từng pha (mili-giây) để phục vụ phân tích thực nghiệm."""
+    """Thời gian chạy từng bước tìm kiếm (mili-giây)."""
 
     parse_ms: float = 0.0
     diacritics_ms: float = 0.0

@@ -1,5 +1,5 @@
 config_id: D1
-description: "Cấu hình hoàn chỉnh nghiệm thu: CAIR + Hybrid ASR + DANTE k >= 2 + Chỉnh biên kẹp cảnh + Từ chối 2 tầng"
+description: "CAIR + Hybrid ASR + DANTE k >= 2 + Chỉnh biên kẹp cảnh + Từ chối 2 tầng + Xếp hạng lại cặp"
 enable_image: true
 enable_asr: true
 enable_ocr: true
