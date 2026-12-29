@@ -394,12 +394,17 @@ def resolve_or_fetch_thumb(
         return cached_jpg
 
     if allow_remote_fetch:
-        try:
-            ensure_thumbs_archive_cached(project_root, cache_dir=ext_cache)
-            if cached_jpg.is_file():
-                return cached_jpg
-        except DriveMediaError as exc:
-            _LOG.warning("Chưa tải được gói ảnh thu nhỏ từ Drive: %s", exc)
+        manifest = DriveMediaManifest.load(default_drive_manifest_path(project_root))
+        vid_prefix = Path(safe_rel).stem.rsplit("_", 1)[0]
+        if manifest.thumbs_archive is not None and (
+            not manifest.videos or vid_prefix in manifest.videos
+        ):
+            try:
+                ensure_thumbs_archive_cached(project_root, cache_dir=ext_cache)
+                if cached_jpg.is_file():
+                    return cached_jpg
+            except DriveMediaError as exc:
+                _LOG.warning("Chưa tải được gói ảnh thu nhỏ từ Drive: %s", exc)
     return None
 
 

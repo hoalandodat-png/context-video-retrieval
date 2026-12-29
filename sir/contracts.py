@@ -436,3 +436,41 @@ class VideoDescriptionResponse(BaseModel):
     chapters: list[VideoChapter] = Field(default_factory=list)
     scenes: list[SceneCaptionRecord] = Field(default_factory=list)
     elapsed_ms: float = 0.0
+
+
+class RandomRoundsRequest(BaseModel):
+    """Sinh chuỗi nhiều lượt video/truy vấn ngẫu nhiên mỗi lần chạy (`POST /api/random-rounds`)."""
+
+    rounds: int = Field(default=6, ge=1, le=20)
+    language: Literal["all", "vi", "en"] = "all"
+    mode: Literal["search", "clips"] = "search"
+    clip_duration_s: int = Field(default=6, ge=3, le=20)
+    config_id: str | None = None
+    seed: int | None = None
+
+
+class RandomRoundItem(BaseModel):
+    """Một lượt video trong chuỗi chạy ngẫu nhiên nhiều lượt."""
+
+    round_index: int = Field(..., ge=1)
+    vid: str
+    video_lang: Literal["vi", "en"]
+    query: str
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., gt=0)
+    anchors_ms: list[int] = Field(default_factory=list)
+    score: float = 0.0
+    snippet: str = ""
+    thumb: str = ""
+
+
+class RandomRoundsResponse(BaseModel):
+    """Danh sách các lượt chạy ngẫu nhiên mới được xáo trộn."""
+
+    index: str
+    mode: Literal["search", "clips"]
+    language: Literal["all", "vi", "en"]
+    total_rounds: int
+    available_vi_videos: int
+    available_en_videos: int
+    items: list[RandomRoundItem] = Field(default_factory=list)

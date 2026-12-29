@@ -1,12 +1,18 @@
 # Scene Intelligence Retrieval
 
-Hệ thống truy xuất khoảnh khắc video tiếng Việt chạy cục bộ trên ba nguồn tín hiệu: khung hình, lời thoại và chữ xuất hiện trên hình. Bản tiếng Anh: [README.md](README.md).
+Hệ thống truy xuất khoảnh khắc video song ngữ Việt–Anh chạy cục bộ trên ba nguồn tín hiệu: khung hình, lời thoại và chữ xuất hiện trên hình. Bản tiếng Anh: [README.md](README.md).
 
-Người dùng nhập câu mô tả bằng tiếng Việt (có dấu hoặc không dấu) về hành động trực quan, lời thoại diễn đạt lại, chữ/mã số trên màn hình hoặc chuỗi sự kiện có thứ tự (`"A rồi B"`, `"Trước khi B, thì A"`). Hệ thống trả về danh sách đoạn `[start_ms, end_ms)` hoặc từ chối (`no_match`) khi thứ tự sự kiện bị đảo ngược hay mã số yêu cầu không tồn tại.
+Người dùng nhập câu mô tả bằng tiếng Việt (có dấu hoặc không dấu), tiếng Anh hoặc pha trộn Việt–Anh về hành động trực quan, lời thoại diễn đạt lại, chữ/mã số trên màn hình hoặc chuỗi sự kiện có thứ tự (`"A rồi B"`, `"Trước khi B, thì A"`, `"After A, B"`). Hệ thống trả về danh sách đoạn `[start_ms, end_ms)` hoặc từ chối (`no_match`) khi thứ tự sự kiện bị đảo ngược hay mã số yêu cầu không tồn tại.
+
+## Chỉ mục song ngữ `bilingual-vi-en` (30 video: 24 Việt + 6 Anh, 24 truy vấn)
+
+Chỉ mục mặc định của giao diện web (`index/bilingual-vi-en`) kết hợp 24 video tiếng Việt (`EXT01–EXT24`) và 6 video tiếng Anh giấy phép mở (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2.971 khung hình 1 fps, 723 cửa sổ trượt, 728 cảnh `PySceneDetect`, 416 đoạn lời nói (`PhoWhisper-small` + `Systran/faster-whisper-small` tự nhận diện ngôn ngữ), 3.130 dòng chữ `VietOCR` và nhúng ngữ nghĩa xuyên ngôn ngữ `intfloat/multilingual-e5-base`.
+
+Trên bộ nhãn [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 câu kết hợp Anh→Anh, Việt→Anh, Anh→Việt, Việt→Việt, thứ tự tiếng Anh và 4 câu âm với trọng số `D1` khóa từ `Ext-VN-12`), `D1` đạt `20/20` (`100%`) `VR@5`, `19/20` (`95,0%`) `R@5@0.5`, `16/20` (`80,0%`) `R@1@0.5`, `13/20` (`65,0%`) `R@1@0.7`, `2/2` `Order@1` và `0/4` báo nhầm. Giao diện web tích hợp thêm chế độ **Chạy ngẫu nhiên** (`POST /api/random-rounds`) tự động xáo trộn nhiều lượt video Việt/Anh mới mỗi lần bấm và phát nối tiếp qua `HTTP 206`.
 
 ## Đánh giá trên kho công khai `Ext-VN-24` (24 video, 72 truy vấn)
 
-Chỉ mục mặc định (`index/ext-vn-24`) gồm 24 video từ Wikimedia Commons (42 phút 22 giây), 2.541 khung hình ở 1 fps, 620 cửa sổ trượt, 612 cảnh `PySceneDetect`, 338 đoạn lời nói `PhoWhisper` và 2.360 dòng chữ `VietOCR`. Giao diện web cho phép chấm cả 72 câu ([`labels/ext_vn24_eval.jsonl`](labels/ext_vn24_eval.jsonl)) hoặc riêng 36 câu mới của `EXT13–EXT24` ([`labels/ext_vn24_unseen_eval.jsonl`](labels/ext_vn24_unseen_eval.jsonl)) trên cùng 24 video bằng cấu hình `D1` giữ nguyên trọng số từ `Ext-VN-12`.
+Chỉ mục tiếng Việt (`index/ext-vn-24`) gồm 24 video từ Wikimedia Commons (42 phút 22 giây), 2.541 khung hình ở 1 fps, 620 cửa sổ trượt, 612 cảnh `PySceneDetect`, 338 đoạn lời nói `PhoWhisper` và 2.360 dòng chữ `VietOCR`. Giao diện web cho phép chấm cả 72 câu ([`labels/ext_vn24_eval.jsonl`](labels/ext_vn24_eval.jsonl)) hoặc riêng 36 câu mới của `EXT13–EXT24` ([`labels/ext_vn24_unseen_eval.jsonl`](labels/ext_vn24_unseen_eval.jsonl)) trên cùng 24 video bằng cấu hình `D1` giữ nguyên trọng số từ `Ext-VN-12`.
 
 | Bộ câu (`D1`, trọng số `Ext-VN-12`) | Có dấu `R@1 ≥ 0,5` | Không dấu `R@1 ≥ 0,5` | Có dấu `R@1 ≥ 0,7` | Order@1 | Báo nhầm | Từ chối nhầm | `p95` (có dấu / không dấu) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -72,7 +78,7 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
 # 2. Kiểm tra cấu hình Google Drive và bộ đệm ngoài dự án
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status
 
-# 3. Mở giao diện web trên http://127.0.0.1:8000 (mặc định mở ext-vn-24)
+# 3. Mở giao diện web trên http://127.0.0.1:8000 (mặc định mở bilingual-vi-en 30 video)
 .\.venv\Scripts\python.exe -m uvicorn sir.api:app --host 127.0.0.1 --port 8000
 ```
 

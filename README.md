@@ -1,12 +1,18 @@
 # Scene Intelligence Retrieval
 
-Local video moment retrieval for Vietnamese archives across visual frames, speech transcripts, and on-screen text. Vietnamese guide: [README_VI.md](README_VI.md).
+Local bilingual (Vietnamese–English) video moment retrieval across visual frames, speech transcripts, and on-screen text. Vietnamese guide: [README_VI.md](README_VI.md).
 
-Given a Vietnamese query (with or without diacritics) describing visual actions, paraphrased speech, on-screen codes, or ordered event sequences (`"A rồi B"`, `"Trước khi B, thì A"`), the system locates `[start_ms, end_ms)` segments across a video collection. It returns `no_match` when an event sequence is reversed or a required code/number is absent.
+Given a Vietnamese (with or without diacritics), English, or mixed VI–EN query describing visual actions, paraphrased speech, on-screen codes, or ordered event sequences (`"A rồi B"`, `"Trước khi B, thì A"`, `"After A, B"`), the system locates `[start_ms, end_ms)` segments across a video collection. It returns `no_match` when an event sequence is reversed or a required code/number is absent.
+
+## Bilingual Index `bilingual-vi-en` (30 videos: 24 VI + 6 EN, 24 queries)
+
+The default web index (`index/bilingual-vi-en`) combines all 24 Vietnamese Wikimedia Commons videos (`EXT01–EXT24`) with 6 open-licensed English videos (`EN01–EN06`, [`docs/Nguon-video-Bilingual-VI-EN.md`](docs/Nguon-video-Bilingual-VI-EN.md)): 2,971 frames at 1 fps, 723 sliding windows, 728 `PySceneDetect` shots, 416 speech segments (`PhoWhisper-small` for VI + `Systran/faster-whisper-small` with `--asr-lang auto` for EN), 3,130 `VietOCR` lines, and cross-lingual `intfloat/multilingual-e5-base` embeddings.
+
+On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) (24 queries mixing EN→EN, VI→EN, EN→VI, VI→VI, English ordering, and 4 negatives, using frozen `D1` weights from `Ext-VN-12`), `D1` achieves `20/20` (`100%`) `VR@5`, `19/20` (`95.0%`) `R@5@0.5`, `16/20` (`80.0%`) `R@1@0.5`, `13/20` (`65.0%`) `R@1@0.7`, `2/2` `Order@1`, and `0/4` false alarms.
 
 ## Public Evaluation on `Ext-VN-24` (24 videos, 72 queries)
 
-The default public index (`index/ext-vn-24`) spans 24 Wikimedia Commons videos (42m 22s total), 2,541 frames at 1 fps, 620 sliding windows, 612 `PySceneDetect` shots, 338 `PhoWhisper` speech segments, and 2,360 `VietOCR` text lines. The web benchmark can score all 72 queries ([`labels/ext_vn24_eval.jsonl`](labels/ext_vn24_eval.jsonl)) or only the 36 new queries on `EXT13–EXT24` ([`labels/ext_vn24_unseen_eval.jsonl`](labels/ext_vn24_unseen_eval.jsonl)). Both runs search all 24 videos using `D1` with frozen weights trained on `Ext-VN-12`.
+The Vietnamese benchmark index (`index/ext-vn-24`) spans 24 Wikimedia Commons videos (42m 22s total), 2,541 frames at 1 fps, 620 sliding windows, 612 `PySceneDetect` shots, 338 `PhoWhisper` speech segments, and 2,360 `VietOCR` text lines. The web benchmark can score all 72 queries ([`labels/ext_vn24_eval.jsonl`](labels/ext_vn24_eval.jsonl)) or only the 36 new queries on `EXT13–EXT24` ([`labels/ext_vn24_unseen_eval.jsonl`](labels/ext_vn24_unseen_eval.jsonl)). Both runs search all 24 videos using `D1` with frozen weights trained on `Ext-VN-12`.
 
 | Evaluation set (`D1`, frozen `Ext-VN-12` weights) | Accented `R@1 ≥ 0.5` | Unaccented `R@1 ≥ 0.5` | Accented `R@1 ≥ 0.7` | Order@1 | False alarms | False rej. | `p95` (acc / plain) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -85,9 +91,9 @@ uv venv --python 3.12 .venv
 .\.venv\Scripts\pytest.exe -v
 ```
 
-### Run the web app on `Ext-VN-24`
+### Run the web app on `bilingual-vi-en` / `Ext-VN-24`
 
-The app selects `index/ext-vn-24` by default when no local `dev`/`test` index overrides it; `ext-vn-12` and `public-vn-v1` remain selectable in the header bar. See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
+The app selects `index/bilingual-vi-en` (30 videos: 24 VI + 6 EN) by default when no local `dev`/`test` index overrides it; `ext-vn-24`, `ext-vn-12`, and `public-vn-v1` remain selectable in the header bar. See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
 
 ```powershell
 # Inspect Drive manifest registrations and local cache counts
@@ -137,6 +143,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency t
 - `POST /api/search/by-clip`: ordered temporal sequence alignment from an internal segment or sampled 1 fps clip frames.
 - `POST /api/explain-segment`: reverse evidence summary (shots, ASR, OCR, keywords, suggested queries, similar scenes) for any `[start_ms, end_ms)`.
 - `POST /api/describe/{vid}` / `GET /api/describe/{vid}`: 2-tier scene captions, chapters, and video summary (extractive or local VLM HTTP, cached in sidecar SQLite).
+- `POST /api/random-rounds`: shuffle a fresh multi-round playlist across Vietnamese, English, or mixed videos (`search` or `clips` mode) with non-consecutive video scheduling.
 - `POST /api/refine`: multi-turn refinement with positive/negative frame Rocchio feedback and optional composed anchor image.
 - `GET /media/{vid}`: `HTTP 206 Partial Content` (`416` on out-of-range) MP4 streaming from local or Drive-cached media.
 

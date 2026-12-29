@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections import Counter
 from contextlib import closing
 import json
+import random
 import time
-from typing import Any
-from weakref import WeakKeyDictionary
+from typing import Any, Literal
 
 import numpy as np
 
@@ -17,6 +17,9 @@ from sir.contracts import (
     EvidenceItem,
     ExperimentConfig,
     ImageSearchRequest,
+    RandomRoundItem,
+    RandomRoundsRequest,
+    RandomRoundsResponse,
     SceneCaptionRecord,
     SearchHit,
     SearchResponse,
@@ -757,4 +760,218 @@ def explain_segment(
         suggested_queries=suggested,
         similar_frames=similar_frames,
         scene_captions=overlapping_caps,
+    )
+
+
+def _infer_video_languages(store: IndexStore) -> dict[str, Literal["vi", "en"]]:
+    """Xác định ngôn ngữ chính (`vi` hoặc `en`) của từng video trong chỉ mục."""
+    langs: dict[str, Literal["vi", "en"]] = {}
+    en_counts: dict[str, int] = {}
+    vi_counts: dict[str, int] = {}
+
+    with closing(store.connect_ro()) as conn:
+        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(evidence)")}
+        if "lang" in cols:
+            for r in conn.execute("SELECT vid, lang, COUNT(*) AS cnt FROM evidence WHERE lang != '' GROUP BY vid, lang"):
+                vid = str(r["vid"])
+                lg = str(r["lang"]).lower()
+                if lg.startswith("en"):
+                    en_counts[vid] = en_counts.get(vid, 0) + int(r["cnt"])
+                elif lg.startswith("vi"):
+                    vi_counts[vid] = vi_counts.get(vid, 0) + int(r["cnt"])
+
+    for vid, vrec in store.videos.items():
+        if en_counts.get(vid, 0) > vi_counts.get(vid, 0):
+            langs[vid] = "en"
+        elif vid.upper().startswith("EN") or vrec.source_group.upper().startswith("SG_EN"):
+            langs[vid] = "en"
+        else:
+            langs[vid] = "vi"
+    return langs
+
+
+def generate_random_rounds(
+    store: IndexStore,
+    req: RandomRoundsRequest,
+    cfg: ExperimentConfig,
+    *,
+    image_encoder: QueryEncoderProtocol | None = None,
+    text_encoder: TextSemanticEncoderProtocol | None = None,
+) -> RandomRoundsResponse:
+    """Sinh danh sách nhiều lượt video/truy vấn ngẫu nhiên, pha trộn video Việt và Anh không lặp liền nhau."""
+    from sir.search import search_index
+
+    rng = random.Random(req.seed) if req.seed is not None else random.SystemRandom()
+    vid_langs = _infer_video_languages(store)
+    vi_vids = sorted(v for v, lg in vid_langs.items() if lg == "vi")
+    en_vids = sorted(v for v, lg in vid_langs.items() if lg == "en")
+
+    if req.language == "vi":
+        pool = list(vi_vids)
+    elif req.language == "en":
+        pool = list(en_vids)
+    else:
+        pool = list(vi_vids) + list(en_vids)
+
+    if not pool:
+        return RandomRoundsResponse(
+            index=store.version,
+            mode=req.mode,
+            language=req.language,
+            total_rounds=0,
+            available_vi_videos=len(vi_vids),
+            available_en_videos=len(en_vids),
+            items=[],
+        )
+
+    # Xếp lịch ngẫu nhiên nhiều lượt: nếu có cả Việt và Anh ở chế độ 'all', đảm bảo cả hai đều xuất hiện
+    chosen_vids: list[str] = []
+    if req.language == "all" and vi_vids and en_vids:
+        target_en = max(1, min(len(en_vids), round(req.rounds * 0.4)))
+        target_vi = max(0, req.rounds - target_en)
+        en_bag = list(en_vids)
+        vi_bag = list(vi_vids)
+        rng.shuffle(en_bag)
+        rng.shuffle(vi_bag)
+        picks: list[str] = []
+        while len(picks) < target_en:
+            picks.extend(en_bag)
+            rng.shuffle(en_bag)
+        picks = picks[:target_en]
+        vi_picks: list[str] = []
+        while len(vi_picks) < target_vi:
+            vi_picks.extend(vi_bag)
+            rng.shuffle(vi_bag)
+        picks.extend(vi_picks[:target_vi])
+        rng.shuffle(picks)
+        # Tránh phát cùng một mã video ở hai lượt liền nhau khi có nhiều hơn 1 video khác nhau
+        for i in range(1, len(picks)):
+            if picks[i] == picks[i - 1]:
+                for j in range(i + 1, len(picks)):
+                    if picks[j] != picks[i - 1]:
+                        picks[i], picks[j] = picks[j], picks[i]
+                        break
+        chosen_vids = picks[: req.rounds]
+    else:
+        bag = list(pool)
+        rng.shuffle(bag)
+        while len(chosen_vids) < req.rounds:
+            for v in bag:
+                if chosen_vids and chosen_vids[-1] == v and len(bag) > 1:
+                    continue
+                chosen_vids.append(v)
+                if len(chosen_vids) >= req.rounds:
+                    break
+            rng.shuffle(bag)
+
+    # Nạp bằng chứng ASR/OCR của các video được chọn (ưu tiên câu thoại ASR rõ nghĩa, dự phòng OCR khi video không lời)
+    ev_by_vid: dict[str, list[tuple[str, int, int, str]]] = {v: [] for v in set(chosen_vids)}
+    with closing(store.connect_ro()) as conn:
+        for vid in ev_by_vid:
+            asr_rows = conn.execute(
+                "SELECT kind, start_ms, end_ms, raw_text FROM evidence WHERE vid = ? AND kind = 'ASR'",
+                (vid,),
+            ).fetchall()
+            clean_asr = []
+            for r in asr_rows:
+                txt = " ".join(str(r["raw_text"]).split()).strip()
+                if len(txt) >= 18 and len(txt.split()) >= 4:
+                    clean_asr.append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), txt))
+            if clean_asr:
+                ev_by_vid[vid] = clean_asr
+                continue
+            ocr_rows = conn.execute(
+                "SELECT kind, start_ms, end_ms, raw_text, conf FROM evidence WHERE vid = ? AND kind = 'OCR' AND conf >= 0.80",
+                (vid,),
+            ).fetchall()
+            for r in ocr_rows:
+                txt = " ".join(str(r["raw_text"]).split()).strip()
+                if len(txt) >= 12 and len(txt.split()) >= 3:
+                    ev_by_vid[vid].append((str(r["kind"]), int(r["start_ms"]), int(r["end_ms"]), txt))
+
+    items: list[RandomRoundItem] = []
+    used_spans: set[tuple[str, int]] = set()
+    clip_ms = req.clip_duration_s * 1000
+
+    for idx_r, vid in enumerate(chosen_vids, start=1):
+        dur = store.videos[vid].duration_ms
+        v_lang = vid_langs[vid]
+        cands = [e for e in ev_by_vid.get(vid, []) if (vid, e[1] // 4000) not in used_spans]
+        if not cands:
+            cands = ev_by_vid.get(vid, [])
+
+        if cands:
+            _, ev_s, ev_e, raw_txt = rng.choice(cands)
+            used_spans.add((vid, ev_s // 4000))
+            words = raw_txt.split()
+            query_txt = " ".join(words[: min(12, len(words))])
+            base_s = max(0, ev_s)
+            base_e = min(dur, max(base_s + min(clip_ms, 3000), min(ev_e, base_s + clip_ms)))
+            snippet = raw_txt[:140]
+        else:
+            shots = store.shots_by_vid.get(vid) or [(0, dur)]
+            sh_s, sh_e = rng.choice(shots)
+            base_s = sh_s
+            base_e = min(dur, max(base_s + 3000, min(sh_e, base_s + clip_ms)))
+            query_txt = f"{vid} [{base_s // 1000}s]"
+            snippet = f"Cảnh ngẫu nhiên trên {vid}"
+
+        start_ms, end_ms = base_s, base_e
+        anchors = [base_s]
+        score = 1.0
+        final_vid = vid
+
+        if req.mode == "search" and cands and image_encoder is not None:
+            resp = search_index(
+                store,
+                query_txt,
+                cfg,
+                image_encoder=image_encoder,
+                text_encoder=text_encoder,
+                k=5,
+            )
+            if resp.status == "ok" and resp.hits:
+                matched_hit = next(
+                    (
+                        h
+                        for h in resp.hits
+                        if req.language == "all" or vid_langs.get(h.vid) == req.language
+                    ),
+                    None,
+                )
+                if matched_hit is not None:
+                    final_vid = matched_hit.vid
+                    start_ms = matched_hit.start_ms
+                    end_ms = min(
+                        store.videos[final_vid].duration_ms,
+                        max(start_ms + 3000, min(matched_hit.end_ms, start_ms + clip_ms)),
+                    )
+                    anchors = matched_hit.anchors_ms or [start_ms]
+                    score = float(matched_hit.score)
+                    v_lang = vid_langs.get(final_vid, v_lang)
+
+        thumb_url, _, _ = _build_filmstrip(store, final_vid, anchors[0], halo_ms=cfg.halo_ms)
+        items.append(
+            RandomRoundItem(
+                round_index=idx_r,
+                vid=final_vid,
+                video_lang=v_lang,
+                query=query_txt,
+                start_ms=start_ms,
+                end_ms=max(start_ms + 1000, end_ms),
+                anchors_ms=anchors,
+                score=round(score, 5),
+                snippet=snippet,
+                thumb=thumb_url,
+            )
+        )
+
+    return RandomRoundsResponse(
+        index=store.version,
+        mode=req.mode,
+        language=req.language,
+        total_rounds=len(items),
+        available_vi_videos=len(vi_vids),
+        available_en_videos=len(en_vids),
+        items=items,
     )

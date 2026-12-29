@@ -1,0 +1,24 @@
+{"qid":"BIL01","split":"ext","kind":"speech","query":"One car serving 30 people instead of 30 cars when Uber rolls out","pair_id":null,"answers":[{"vid":"EN01","start_ms":34000,"end_ms":42000}]}
+{"qid":"BIL02","split":"ext","kind":"speech","query":"Schools are the best place to change mindsets when children are young","pair_id":null,"answers":[{"vid":"EN02","start_ms":71000,"end_ms":76500}]}
+{"qid":"BIL03","split":"ext","kind":"speech","query":"We need to think of globalization not in the way it was done before but differently","pair_id":null,"answers":[{"vid":"EN03","start_ms":0,"end_ms":12830}]}
+{"qid":"BIL04","split":"ext","kind":"speech","query":"We built the school with the help of the community for the community","pair_id":null,"answers":[{"vid":"EN04","start_ms":35000,"end_ms":43500}]}
+{"qid":"BIL05","split":"ext","kind":"speech","query":"This is not a time for conflicts or polarization but a time to build trust","pair_id":null,"answers":[{"vid":"EN05","start_ms":21000,"end_ms":35000}]}
+{"qid":"BIL06","split":"ext","kind":"speech","query":"TSA officers confiscating more than 2,600 firearms nationwide","pair_id":null,"answers":[{"vid":"EN06","start_ms":42000,"end_ms":50000}]}
+{"qid":"BIL07","split":"ext","kind":"speech","query":"Ba mươi chiếc xe chỉ chạy bốn phần trăm thời gian trong ngày còn chín mươi sáu phần trăm nằm đỗ","pair_id":null,"answers":[{"vid":"EN01","start_ms":18000,"end_ms":31000}]}
+{"qid":"BIL08","split":"ext","kind":"speech","query":"Giáo dục giúp trẻ em học về bình đẳng giới, tự do và tư duy phản biện","pair_id":null,"answers":[{"vid":"EN02","start_ms":84000,"end_ms":97000}]}
+{"qid":"BIL09","split":"ext","kind":"speech","query":"Đây không phải là lúc cho xung đột hay phân cực mà là thời điểm xây dựng lòng tin","pair_id":null,"answers":[{"vid":"EN05","start_ms":21000,"end_ms":35000}]}
+{"qid":"BIL10","split":"ext","kind":"speech","query":"Cảnh sát biển và biên phòng chặn lượng ma túy trị giá 10 tỷ đô la trên đường vào Mỹ","pair_id":null,"answers":[{"vid":"EN06","start_ms":63000,"end_ms":71500}]}
+{"qid":"BIL11","split":"ext","kind":"ocr","query":"On-screen title Dr Urvashi Sahni Study Hall Educational Foundation","pair_id":null,"answers":[{"vid":"EN02","start_ms":0,"end_ms":7000}]}
+{"qid":"BIL12","split":"ext","kind":"ocr","query":"Subtitle text serving 30 people instead of 30 cars and Uber Pool","pair_id":null,"answers":[{"vid":"EN01","start_ms":36000,"end_ms":44500}]}
+{"qid":"BIL13","split":"ext","kind":"order","query":"Cars are only used 4% of the day then Uber rolls out with one car serving 30 people","pair_id":"BIL_P01","answers":[{"vid":"EN01","start_ms":18000,"end_ms":41500,"events_ms":[[18000,25000],[34000,41500]]}]}
+{"qid":"BIL14","split":"ext","kind":"order","query":"After saying this is not a time for conflicts or polarization, she calls to drive global collaboration","pair_id":"BIL_P02","answers":[{"vid":"EN05","start_ms":21000,"end_ms":35500,"events_ms":[[21000,28500],[29000,35500]]}]}
+{"qid":"BIL15","split":"ext","kind":"speech","query":"If soap and water are unavailable use hand sanitizer with at least sixty percent alcohol","pair_id":null,"answers":[{"vid":"EXT05","start_ms":39000,"end_ms":48800}]}
+{"qid":"BIL16","split":"ext","kind":"speech","query":"Tropical climate zones and monsoon weather in southern Vietnam","pair_id":null,"answers":[{"vid":"EXT08","start_ms":14500,"end_ms":22000}]}
+{"qid":"BIL17","split":"ext","kind":"ocr","query":"Emergency notice on screen call 9-1-1 or 877-ASK-LAPD","pair_id":null,"answers":[{"vid":"EXT03","start_ms":4000,"end_ms":10500},{"vid":"EXT03","start_ms":48000,"end_ms":58000}]}
+{"qid":"BIL18","split":"ext","kind":"speech","query":"Explaining how to watch the solar eclipse safely without damaging your eyes","pair_id":null,"answers":[{"vid":"EXT13","start_ms":7900,"end_ms":15200}]}
+{"qid":"BIL19","split":"ext","kind":"speech","query":"Triển khai tại bốn điểm bưu điện trung tâm thành phố Thanh Hóa và bưu cục Triệu Sơn, Hậu Lộc, Thạch Thành","pair_id":null,"answers":[{"vid":"EXT01","start_ms":9000,"end_ms":16600}]}
+{"qid":"BIL20","split":"ext","kind":"ocr","query":"Dòng chữ khách du lịch ở Hội An sơ tán bằng thuyền khi lũ lụt do bão Damrey gây ra","pair_id":null,"answers":[{"vid":"EXT10","start_ms":29000,"end_ms":42700}]}
+{"qid":"BIL21","split":"ext","kind":"none","query":"Uber rolls out with one car serving 30 people before cars are only used 4% of the day","pair_id":"BIL_P01","answers":[]}
+{"qid":"BIL22","split":"ext","kind":"none","query":"TSA officers confiscating more than 9,850 firearms at airport code 774","pair_id":null,"answers":[]}
+{"qid":"BIL23","split":"ext","kind":"none","query":"She calls to drive global collaboration before saying this is not a time for conflicts or polarization","pair_id":"BIL_P02","answers":[]}
+{"qid":"BIL24","split":"ext","kind":"none","query":"Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999","pair_id":null,"answers":[]}

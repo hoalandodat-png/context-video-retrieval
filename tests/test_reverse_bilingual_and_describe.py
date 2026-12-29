@@ -51,7 +51,8 @@ def _make_png_b64(rgb: tuple[int, int, int]) -> str:
 
 
 @pytest.fixture()
-def multi_phase_env(tmp_path: Path):
+def multi_phase_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("sir.api._safe_bg_thumbs", lambda _: None)
     enc = DeterministicBagEncoder(dim=64)
     # Dựng 2 video có hình ảnh đặc trưng theo màu sắc (để test ảnh/clip) và bằng chứng ASR/OCR/CAPTION
     imgs_v1 = [Image.new("RGB", (32, 32), color=(20, 120, 220) if s < 10 else ((220, 40, 40) if s < 20 else (30, 200, 70))) for s in range(30)]
@@ -345,3 +346,140 @@ def test_two_tier_video_description_extractive_cache_and_mock_vlm(
     )
     assert r_auto.status_code == 200
     assert r_auto.json()["mode_used"] == "extractive"
+
+
+def test_random_rounds_api_and_language_filtering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIR_MEDIA_CACHE_DIR", str(tmp_path / "ext_cache"))
+    monkeypatch.setattr("sir.api._safe_bg_thumbs", lambda _: None)
+    enc = DeterministicBagEncoder(dim=64)
+    frames = (
+        [FrameRecord("V01", s * 1000, f"V01_{s:04d}.jpg") for s in range(20)]
+        + [FrameRecord("V02", s * 1000, f"V02_{s:04d}.jpg") for s in range(20)]
+        + [FrameRecord("EN01", s * 1000, f"EN01_{s:04d}.jpg") for s in range(20)]
+    )
+    vecs = enc.encode_texts(["video frame"] * len(frames))
+    shots = [
+        ShotRecord("V01", 0, 10_000), ShotRecord("V01", 10_000, 20_000),
+        ShotRecord("V02", 0, 10_000), ShotRecord("V02", 10_000, 20_000),
+        ShotRecord("EN01", 0, 10_000), ShotRecord("EN01", 10_000, 20_000),
+    ]
+    evidences = [
+        RawEvidenceRecord("V01", "ASR", 1_000, 7_000, "Hướng dẫn rửa tay bằng xà phòng sạch sẽ", lang="vi"),
+        RawEvidenceRecord("V01", "ASR", 11_000, 17_000, "Cấp đổi giấy phép lái xe qua bưu điện", lang="vi"),
+        RawEvidenceRecord("V02", "ASR", 2_000, 8_000, "Quan sát hiện tượng nhật thực trên bầu trời", lang="vi"),
+        RawEvidenceRecord("EN01", "ASR", 1_000, 8_000, "Getting more people into fewer cars in cities", lang="en"),
+        RawEvidenceRecord("EN01", "ASR", 11_000, 18_000, "Building schools with the local community", lang="en"),
+    ]
+    asr_vecs = enc.encode_texts([e.raw_text for e in evidences])
+    idx_dir = build_index_atomic(
+        tmp_path / "index" / "rand-test",
+        version="rand-test",
+        split="dev",
+        encoder_id=enc.encoder_id,
+        videos=[
+            VideoRecord("V01", "playback/V01.mp4", 20_000, "SG_VI_1", "dev", "CC BY", "s1"),
+            VideoRecord("V02", "playback/V02.mp4", 20_000, "SG_VI_2", "dev", "CC BY", "s2"),
+            VideoRecord("EN01", "playback/EN01.mp4", 20_000, "SG_EN_1", "dev", "CC BY", "s3"),
+        ],
+        frames=frames,
+        frame_vectors=vecs,
+        evidences=evidences,
+        shots=shots,
+        text_encoder_id=enc.model_id,
+        asr_text_vectors=asr_vecs,
+    )
+    app = create_app(
+        index_dir=idx_dir,
+        data_root=tmp_path / "data",
+        project_root=ROOT,
+        image_encoder=enc,
+        text_encoder=enc,
+    )
+    try:
+        client = TestClient(app)
+        # 1. Chế độ trộn song ngữ all + seed cố định lặp lại giống hệt nhau
+        r1 = client.post("/api/random-rounds", json={"rounds": 6, "language": "all", "mode": "search", "seed": 42})
+        r2 = client.post("/api/random-rounds", json={"rounds": 6, "language": "all", "mode": "search", "seed": 42})
+        assert r1.status_code == 200 and r2.status_code == 200
+        d1, d2 = r1.json(), r2.json()
+        assert d1 == d2
+        assert d1["available_vi_videos"] == 2
+        assert d1["available_en_videos"] == 1
+        assert d1["total_rounds"] == 6
+        langs_seen = {it["video_lang"] for it in d1["items"]}
+        assert langs_seen == {"vi", "en"}
+        for a, b in zip(d1["items"], d1["items"][1:]):
+            assert a["vid"] != b["vid"]
+
+        # 2. Lọc riêng video tiếng Anh
+        r_en = client.post("/api/random-rounds", json={"rounds": 3, "language": "en", "mode": "search", "seed": 7})
+        assert r_en.status_code == 200
+        d_en = r_en.json()
+        assert len(d_en["items"]) == 3
+        assert all(it["video_lang"] == "en" and it["vid"] == "EN01" for it in d_en["items"])
+
+        # 3. Lọc riêng video tiếng Việt ở chế độ clips
+        r_vi = client.post("/api/random-rounds", json={"rounds": 4, "language": "vi", "mode": "clips", "seed": 9})
+        assert r_vi.status_code == 200
+        assert all(it["video_lang"] == "vi" and it["vid"] in {"V01", "V02"} for it in r_vi.json()["items"])
+
+        # 4. Ngẫu nhiên không seed cho kết quả khác nhau giữa nhiều lượt gọi
+        unseeded_orders = {
+            tuple((it["vid"], it["start_ms"]) for it in client.post("/api/random-rounds", json={"rounds": 6, "mode": "clips"}).json()["items"])
+            for _ in range(8)
+        }
+        assert len(unseeded_orders) >= 2
+
+        # 5. Config không tồn tại -> 422
+        assert client.post("/api/random-rounds", json={"config_id": "INVALID_CFG"}).status_code == 422
+    finally:
+        if app.state.runtime.store is not None:
+            app.state.runtime.store.close()
+
+
+def test_bilingual_vi_en_index_labels_and_drive_manifest_integrity() -> None:
+    import csv
+    from contextlib import closing
+    from sir.drive_media import DriveMediaManifest
+
+    with (ROOT / "data" / "bilingual_vi_en.csv").open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 30
+    en_rows = [r for r in rows if r["vid"].startswith("EN")]
+    vi_rows = [r for r in rows if r["vid"].startswith("EXT")]
+    assert len(vi_rows) == 24 and len(en_rows) == 6
+
+    # Kiểm tra manifest Google Drive phủ đủ cả 30 video (24 Việt + 6 Anh)
+    manifest = DriveMediaManifest.load(ROOT / "configs" / "drive_media.json")
+    for r in rows:
+        spec = manifest.videos[r["vid"]]
+        assert spec.sha256 == r["sha256"]
+        assert spec.size_bytes > 0
+
+    # Kiểm tra toàn vẹn chỉ mục song ngữ index/bilingual-vi-en (SHA-256 + lang='en' + bộ nhãn 24 câu)
+    store = IndexStore.open(ROOT / "index" / "bilingual-vi-en", verify_hashes=True)
+    try:
+        assert len(store.videos) == 30
+        assert store.manifest.get("text_encoder_id") == "intfloat/multilingual-e5-base"
+        with closing(store.connect_ro()) as conn:
+            en_asr = conn.execute(
+                "SELECT COUNT(*) FROM evidence WHERE kind='ASR' AND lang='en'"
+            ).fetchone()[0]
+            vi_asr = conn.execute(
+                "SELECT COUNT(*) FROM evidence WHERE kind='ASR' AND lang='vi'"
+            ).fetchone()[0]
+            assert en_asr >= 60 and vi_asr >= 300
+            assert not conn.execute(
+                "SELECT 1 FROM evidence JOIN videos USING(vid) WHERE end_ms > duration_ms"
+            ).fetchone()
+
+        labels = load_labels_jsonl(ROOT / "labels" / "bilingual_vi_en_eval.jsonl")
+        assert len(labels) == 24
+        for lbl in labels:
+            assert lbl.split == "ext"
+            for ans in lbl.answers:
+                assert ans.end_ms <= store.videos[ans.vid].duration_ms
+                if lbl.kind == "order":
+                    assert ans.events_ms[0][1] <= ans.events_ms[1][0]
+    finally:
+        store.close()

@@ -346,6 +346,8 @@ def _score_clause_windows(
     timings_acc: list[float] | None = None,  # [image_ms, fts5_ms, hybrid_ms]
     encoder_clause: str | None = None,
     text_encoder_clause: str | None = None,
+    fts_clause_alt: str | None = None,
+    query_lang: str = "vi",
     adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
     caption_spans: dict[str, CaptionSpans] | None = None,
 ) -> tuple[dict[int, WindowCandidate], dict[int, float], dict[str, float]]:
@@ -475,8 +477,19 @@ def _score_clause_windows(
 
     # Kênh lời nói (ASR) và chữ trên hình (OCR) qua FTS5 + vùng đệm ±4s
     t_fts0 = time.perf_counter()
-    fts_expr = build_fts5_or_query(clause)
-    if fts_expr and (cfg.enable_asr or cfg.enable_ocr):
+    fts_variants: list[tuple[str, str, set[str], set[str], set[str]]] = []
+    primary_fts = build_fts5_or_query(clause)
+    if primary_fts:
+        fts_variants.append((clause, primary_fts, content_set, bigrams, query_terms))
+    if fts_clause_alt and fts_clause_alt.strip() and fts_clause_alt.strip() != clause.strip():
+        alt_fts = build_fts5_or_query(fts_clause_alt)
+        if alt_fts:
+            alt_ascii = [fold_vietnamese_ascii(t) for t in extract_content_syllables(fts_clause_alt)]
+            alt_cs = set(alt_ascii)
+            alt_bg = {f"{a}_{b}" for a, b in zip(alt_ascii, alt_ascii[1:])}
+            fts_variants.append((fts_clause_alt, alt_fts, alt_cs, alt_bg, alt_cs | alt_bg))
+
+    if fts_variants and (cfg.enable_asr or cfg.enable_ocr):
         conn = store.connect_ro()
         try:
             for kind, alpha_ch in (("ASR", alpha_asr), ("OCR", alpha_ocr)):
@@ -487,72 +500,75 @@ def _score_clause_windows(
 
                 if alpha_ch <= 0:
                     continue
-                rows = conn.execute(
-                    """
-                    SELECT e.id, e.vid, e.start_ms, e.end_ms, e.raw_text, e.tokens_ascii,
-                           e.bbox_json, e.window_coverage,
-                           -bm25(evidence_fts, 2.0, 1.0) AS bm25_pos
-                    FROM evidence_fts
-                    JOIN evidence e ON e.id = evidence_fts.rowid
-                    WHERE evidence_fts MATCH ? AND e.kind = ?
-                    ORDER BY bm25_pos DESC, e.id
-                    LIMIT 200
-                    """,
-                    (fts_expr, kind),
-                ).fetchall()
-
-                if kind == "OCR" and caption_spans is not None:
-                    for row in rows:
-                        for pair in bigrams.intersection(row["tokens_ascii"].split()):
-                            by_pair = caption_spans.setdefault(row["vid"], {})
-                            by_pair.setdefault(pair, []).append((row["start_ms"], row["end_ms"]))
-
-                win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float]] = {}
+                win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float, set[str], set[str]]] = {}
                 adaptive = cfg.adaptive_query_weights
-                lex_list = _lexical_matches(rows, combine_boxes=adaptive and kind == "OCR")
-                if adaptive and len(content_set) >= 6:
-                    lex_list = _chain_complementary_matches(
-                        lex_list,
-                        content_set=content_set,
-                        bigrams=bigrams,
-                        query_terms=query_terms,
-                        req_nums=set(extract_number_or_code_tokens(clause)),
-                        max_gap_ms=4500 if kind == "OCR" else 1200,
-                        max_span_ms=14500 if kind == "OCR" else cfg.window_ms,
-                    )
-                for match in lex_list:
-                    vid = match.vid
-                    if restrict_vids and vid not in restrict_vids:
-                        continue
-                    ev_s, ev_e = match.start_ms, match.end_ms
-                    terms = query_terms if adaptive else content_set
-                    lex_cov = len(terms & match.tokens) / max(1, len(terms))
+                for var_clause, var_expr, var_cs, var_bg, var_qt in fts_variants:
+                    rows = conn.execute(
+                        """
+                        SELECT e.id, e.vid, e.start_ms, e.end_ms, e.raw_text, e.tokens_ascii,
+                               e.bbox_json, e.window_coverage,
+                               -bm25(evidence_fts, 2.0, 1.0) AS bm25_pos
+                        FROM evidence_fts
+                        JOIN evidence e ON e.id = evidence_fts.rowid
+                        WHERE evidence_fts MATCH ? AND e.kind = ?
+                        ORDER BY bm25_pos DESC, e.id
+                        LIMIT 200
+                        """,
+                        (var_expr, kind),
+                    ).fetchall()
 
-                    for w in store.windows_by_vid.get(vid, []):
-                        core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
-                        halo_overlap = (
-                            cfg.halo_ms > 0
-                            and not core_overlap
-                            and min(w.end_ms + cfg.halo_ms, ev_e)
-                            > max(w.start_ms - cfg.halo_ms, ev_s)
+                    if kind == "OCR" and caption_spans is not None:
+                        for row in rows:
+                            for pair in var_bg.intersection(row["tokens_ascii"].split()):
+                                by_pair = caption_spans.setdefault(row["vid"], {})
+                                by_pair.setdefault(pair, []).append((row["start_ms"], row["end_ms"]))
+
+                    lex_list = _lexical_matches(rows, combine_boxes=adaptive and kind == "OCR")
+                    if adaptive and len(var_cs) >= 6:
+                        lex_list = _chain_complementary_matches(
+                            lex_list,
+                            content_set=var_cs,
+                            bigrams=var_bg,
+                            query_terms=var_qt,
+                            req_nums=set(extract_number_or_code_tokens(var_clause)),
+                            max_gap_ms=4500 if kind == "OCR" else 1200,
+                            max_span_ms=14500 if kind == "OCR" else cfg.window_ms,
                         )
-                        if not core_overlap and not halo_overlap:
+                    for match in lex_list:
+                        vid = match.vid
+                        if restrict_vids and vid not in restrict_vids:
                             continue
-                        overlap = max(0, min(w.end_ms, ev_e) - max(w.start_ms, ev_s))
-                        portion = overlap / min(ev_e - ev_s, w.end_ms - w.start_ms)
-                        support = portion if core_overlap else cfg.halo_weight
-                        eff_score = match.score * (1.0 if core_overlap else cfg.halo_weight)
-                        if adaptive:
-                            eff_score = match.score * support * lex_cov
-                        if eff_score <= 0:
-                            continue
-                        prev = win_best.get(w.win_id)
-                        if prev is None or eff_score > prev[0]:
-                            win_best[w.win_id] = (eff_score, match, not core_overlap, lex_cov, support)
+                        ev_s, ev_e = match.start_ms, match.end_ms
+                        terms = var_qt if adaptive else var_cs
+                        lex_cov = len(terms & match.tokens) / max(1, len(terms))
+
+                        for w in store.windows_by_vid.get(vid, []):
+                            core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
+                            halo_overlap = (
+                                cfg.halo_ms > 0
+                                and not core_overlap
+                                and min(w.end_ms + cfg.halo_ms, ev_e)
+                                > max(w.start_ms - cfg.halo_ms, ev_s)
+                            )
+                            if not core_overlap and not halo_overlap:
+                                continue
+                            overlap = max(0, min(w.end_ms, ev_e) - max(w.start_ms, ev_s))
+                            portion = overlap / min(ev_e - ev_s, w.end_ms - w.start_ms)
+                            support = portion if core_overlap else cfg.halo_weight
+                            eff_score = match.score * (1.0 if core_overlap else cfg.halo_weight)
+                            if adaptive:
+                                eff_score = match.score * support * lex_cov
+                            if eff_score <= 0:
+                                continue
+                            prev = win_best.get(w.win_id)
+                            if prev is None or eff_score > prev[0]:
+                                win_best[w.win_id] = (
+                                    eff_score, match, not core_overlap, lex_cov, support, var_cs, var_bg
+                                )
 
                 ranked_wins = sorted(win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
                 peak_eff = ranked_wins[0][1][0] if ranked_wins else 1.0
-                for rank_idx, (win_id, (eff_score, match, in_halo, lex_cov, support)) in enumerate(
+                for rank_idx, (win_id, (eff_score, match, in_halo, lex_cov, support, var_cs, var_bg)) in enumerate(
                     ranked_wins[: cfg.top_windows_per_channel], start=1
                 ):
                     w = win_lookup[win_id]
@@ -583,8 +599,8 @@ def _score_clause_windows(
                             match.is_chain and support >= 0.5
                         )
                         if (
-                            adaptive and lex_cov >= 0.5 and len(content_set & match.tokens) >= 3
-                            and bigrams & match.tokens and anchor_in_win
+                            adaptive and lex_cov >= 0.5 and len(var_cs & match.tokens) >= 3
+                            and var_bg & match.tokens and anchor_in_win
                             and weight > cand.anchor_strength
                         ):
                             cand.text_anchor = ev
@@ -632,12 +648,16 @@ def _score_clause_windows(
 
         conn = store.connect_ro()
         try:
+            t_id_low = str(getattr(text_encoder, "model_id", "") or "").lower()
+            is_multilingual_sem = any(m in t_id_low for m in ("bge", "e5", "multilingual", "xlm"))
+            ev_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(evidence)")}
+            lang_col_sql = ", lang" if "lang" in ev_cols else ", '' AS lang"
             placeholders = ",".join("?" for _ in id_to_sim)
             rows = conn.execute(
-                f"SELECT id, vid, start_ms, end_ms, raw_text, window_coverage FROM evidence WHERE id IN ({placeholders})",
+                f"SELECT id, vid, start_ms, end_ms, raw_text, window_coverage{lang_col_sql} FROM evidence WHERE id IN ({placeholders})",
                 list(id_to_sim.keys()),
             ).fetchall()
-            sem_win_best: dict[int, tuple[float, Any, bool]] = {}
+            sem_win_best: dict[int, tuple[float, float, Any, bool, bool]] = {}
             for row in rows:
                 vid = row["vid"]
                 if restrict_vids and vid not in restrict_vids:
@@ -647,11 +667,19 @@ def _score_clause_windows(
                     continue
                 ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
                 cov_norm = max(1, int(row["window_coverage"]))
+                rel_sim = sim_val
                 if cfg.adaptive_query_weights and sem_span > 1e-5:
-                    sim_val = max(0.0, (sim_val - sem_med) / sem_span)
-                    if sim_val <= 0:
+                    rel_sim = max(0.0, (sim_val - sem_med) / sem_span)
+                    if rel_sim <= 0:
                         continue
-                adj_sim = sim_val / (1.0 + 0.15 * (cov_norm - 1))
+                adj_sim = rel_sim / (1.0 + 0.15 * (cov_norm - 1))
+                row_lang = str(row["lang"] or "").lower()[:2]
+                is_cross_lingual = (
+                    is_multilingual_sem
+                    and query_lang in ("vi", "en")
+                    and row_lang in ("vi", "en")
+                    and row_lang != query_lang
+                )
                 for w in store.windows_by_vid.get(vid, []):
                     core_overlap = min(w.end_ms, ev_e) > max(w.start_ms, ev_s)
                     halo_overlap = (
@@ -664,23 +692,45 @@ def _score_clause_windows(
                     eff = adj_sim * (1.0 if core_overlap else cfg.halo_weight)
                     prev = sem_win_best.get(w.win_id)
                     if prev is None or eff > prev[0]:
-                        sem_win_best[w.win_id] = (eff, row, not core_overlap)
+                        sem_win_best[w.win_id] = (eff, rel_sim, row, not core_overlap, is_cross_lingual)
 
             ranked_sem = sorted(sem_win_best.items(), key=lambda kv: (-kv[1][0], kv[0]))
-            for rank_idx, (win_id, (eff, row, in_halo)) in enumerate(
+            for rank_idx, (win_id, (eff, rel_sim, row, in_halo, is_cross_lingual)) in enumerate(
                 ranked_sem[: cfg.top_windows_per_channel], start=1
             ):
                 w = win_lookup[win_id]
-                weight = cfg.alpha_asr_sem * (eff if cfg.adaptive_query_weights else 1.0)
+                if is_cross_lingual and cfg.adaptive_query_weights and not in_halo and rel_sim >= 0.75:
+                    # Bù nhánh từ vựng FTS5 không thể khớp bề mặt khi truy vấn và lời thoại khác ngôn ngữ
+                    weight = max(cfg.alpha_asr_sem, alpha_asr * 2.5) * (rel_sim * rel_sim)
+                else:
+                    weight = cfg.alpha_asr_sem * (eff if cfg.adaptive_query_weights else 1.0)
                 contrib = weight / (cfg.rrf_k + rank_idx)
                 cand = _ensure_cand(w)
                 cand.rrf_score += contrib
-                cand.raw_salience = max(cand.raw_salience, float(min(1.0, max(0.0, eff))))
+                cand.raw_salience = max(cand.raw_salience, float(min(1.0, max(0.0, rel_sim))))
                 if not in_halo:
                     cand.semantic_salience = max(cand.semantic_salience, eff)
                 ev_s, ev_e = int(row["start_ms"]), int(row["end_ms"])
                 if not in_halo and cand.best_image_cos < 0:
                     cand.anchor_ms = max(w.start_ms, min(w.end_ms - 1, (ev_s + ev_e) // 2))
+                sem_ev = EvidenceItem(
+                    kind="ASR_SEM",
+                    at_ms=ev_s,
+                    end_ms=ev_e,
+                    raw_score=round(eff, 4),
+                    snippet=str(row["raw_text"]),
+                    in_halo=in_halo,
+                )
+                if (
+                    is_cross_lingual
+                    and not in_halo
+                    and rank_idx <= 4
+                    and rel_sim >= 0.85
+                    and cand.text_anchor is None
+                    and w.start_ms <= (ev_s + ev_e) // 2 < w.end_ms
+                ):
+                    cand.text_anchor = sem_ev
+                    cand.anchor_strength = max(cand.anchor_strength, weight)
                 cand.votes.append(
                     ChannelVote(
                         channel="ASR_SEM",
@@ -691,16 +741,7 @@ def _score_clause_windows(
                         in_halo=in_halo,
                     )
                 )
-                cand.evidences.append(
-                    EvidenceItem(
-                        kind="ASR_SEM",
-                        at_ms=ev_s,
-                        end_ms=ev_e,
-                        raw_score=round(eff, 4),
-                        snippet=str(row["raw_text"]),
-                        in_halo=in_halo,
-                    )
-                )
+                cand.evidences.append(sem_ev)
         finally:
             conn.close()
     if timings_acc is not None:
@@ -1214,10 +1255,18 @@ def search_index(
     )
     captions: dict[str, CaptionSpans] = {}
 
+    t_id_low = str(getattr(text_encoder, "model_id", "") or "").lower()
+    is_multilingual_text = any(m in t_id_low for m in ("bge", "e5", "multilingual", "xlm"))
+    has_english_videos = any(
+        vid.upper().startswith("EN") or vrec.source_group.upper().startswith("SG_EN")
+        for vid, vrec in store.videos.items()
+    )
+
     for cl, semantic_cl in zip(clauses, semantic_clauses, strict=True):
-        # Khi truy vấn tiếng Anh trên kho tiếng Việt, tách riêng phần cầu tiếng Việt cho nhánh FTS5
-        # để không làm loãng tỷ lệ phủ âm tiết bằng các từ tiếng Anh chưa có trong chỉ mục Việt.
+        # Trên kho đơn ngữ Việt, dùng cầu tiếng Việt thay cho câu tiếng Anh ở nhánh FTS5.
+        # Trên kho song ngữ có video tiếng Anh, giữ nguyên từ khóa tiếng Anh để khớp trực tiếp ASR/OCR tiếng Anh.
         fts_clause = cl
+        fts_clause_alt: str | None = None
         enc_clause = semantic_query_text(semantic_cl) if cfg.adaptive_query_weights else semantic_cl
         txt_enc_clause = enc_clause
         if query_lang in ("en", "mixed"):
@@ -1225,9 +1274,12 @@ def search_index(
             if vi_bridge:
                 if query_lang == "en":
                     codes = " ".join(extract_number_or_code_tokens(cl))
-                    fts_clause = f"{vi_bridge} {codes}".strip()
-                    t_id_low = str(getattr(text_encoder, "model_id", "") or "").lower()
-                    if not any(m in t_id_low for m in ("bge", "e5", "multilingual", "xlm")):
+                    bridge_q = f"{vi_bridge} {codes}".strip()
+                    if has_english_videos:
+                        fts_clause_alt = bridge_q
+                    else:
+                        fts_clause = bridge_q
+                    if not is_multilingual_text:
                         txt_enc_clause = vi_bridge
                 else:
                     fts_clause = f"{cl} {vi_bridge}"
@@ -1242,6 +1294,8 @@ def search_index(
             timings_acc=acc_ch,
             encoder_clause=enc_clause,
             text_encoder_clause=txt_enc_clause,
+            fts_clause_alt=fts_clause_alt,
+            query_lang=query_lang,
             adjust_vector=adjust_vector if len(clauses) == 1 else None,
             caption_spans=captions if group_shots else None,
         )

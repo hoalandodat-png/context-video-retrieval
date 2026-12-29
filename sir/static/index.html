@@ -206,7 +206,7 @@
 <main>
   <section class="panel">
     <form class="search-bar" id="searchForm">
-      <input id="queryInput" type="text" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình bằng tiếng Việt có dấu hoặc không dấu…" required />
+      <input id="queryInput" type="text" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…" required />
       <button type="submit">Tìm đoạn</button>
     </form>
 
@@ -217,6 +217,7 @@
       <button type="button" class="secondary small" onclick="openCorpusDrawer()">Xem dữ liệu kho</button>
       <button type="button" class="secondary small" onclick="openReverseDrawer()">Tìm ảnh / clip</button>
       <button type="button" class="secondary small" onclick="openDescribeDrawer()">Mô tả &amp; Chương</button>
+      <button type="button" class="secondary small" onclick="toggleDrawer('randomDrawer')">Chạy ngẫu nhiên</button>
       <button type="button" class="secondary small" onclick="toggleDrawer('refineDrawer')">Lọc lượt 2</button>
     </div>
 
@@ -384,6 +385,44 @@
       <div id="descOutput" aria-live="polite" style="margin-top:6px;font-size:0.8rem;color:var(--muted)">Chọn video để sinh tóm tắt, danh sách chương và mô tả từng cảnh.</div>
     </div>
 
+    <div class="drawer" id="randomDrawer">
+      <form id="randomForm" aria-labelledby="randHeading">
+        <strong id="randHeading" style="display:block;margin-bottom:6px">Chạy ngẫu nhiên nhiều lượt video (song ngữ Việt + Anh)</strong>
+        <div class="param-grid" style="grid-template-columns:repeat(4,1fr);margin-top:0;margin-bottom:8px">
+          <div class="field-row">
+            <label for="randRounds">Số lượt</label>
+            <input type="number" id="randRounds" min="1" max="20" value="6" />
+          </div>
+          <div class="field-row">
+            <label for="randLang">Ngôn ngữ kho</label>
+            <select id="randLang">
+              <option value="all">Việt + Anh (pha trộn)</option>
+              <option value="vi">Chỉ video tiếng Việt</option>
+              <option value="en">Chỉ video tiếng Anh</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="randMode">Chế độ</label>
+            <select id="randMode">
+              <option value="search">Tìm &amp; phát ngẫu nhiên</option>
+              <option value="clips">Phát cảnh ngẫu nhiên</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="randDur">Giây/lượt</label>
+            <input type="number" id="randDur" min="3" max="20" value="6" />
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button type="submit" class="accent small" id="startRandomBtn">Bắt đầu chạy ngẫu nhiên</button>
+          <button type="button" class="secondary small" id="nextRandomBtn" disabled>Lượt kế</button>
+          <button type="button" class="warm small" id="stopRandomBtn" disabled>Dừng</button>
+          <span id="randStatus" aria-live="polite" style="font-size:0.78rem;color:var(--muted)">Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.</span>
+        </div>
+      </form>
+      <div class="corpus-scroll" id="randQueueBox" style="margin-top:8px;max-height:220px;display:none"></div>
+    </div>
+
     <div class="drawer" id="refineDrawer">
       <strong>Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
       <input id="followupInput" type="text" style="width:100%;padding:6px 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px" placeholder="Nhập gợi ý bổ sung lượt 2..." />
@@ -521,7 +560,7 @@ function clearStopGuard() {
   activeEndSec = null;
 }
 
-function playSegment(vid, startMs, endMs, anchorsMs, saveAsCore = true) {
+function playSegment(vid, startMs, endMs, anchorsMs, saveAsCore = true, onEnded = null) {
   clearStopGuard();
   if (saveAsCore) activeSegment = { vid, startMs, endMs, anchorsMs };
   const targetStart = Math.max(0, startMs) / 1000.0;
@@ -538,11 +577,12 @@ function playSegment(vid, startMs, endMs, anchorsMs, saveAsCore = true) {
       seekInfo.innerHTML = `Đang phát <strong>${vid}</strong> [${fmtMs(startMs)} – ${fmtMs(endMs)}) · Neo: <strong>${anchorTxt || '-'}</strong> · Sai số tua thực tế: <strong>${drift.toFixed(3)}s (${okBadge})</strong>`;
       player.play().catch(() => {});
       stopTimerId = setInterval(() => {
-        if (activeEndSec !== null && player.currentTime >= activeEndSec) {
+        if (activeEndSec !== null && (player.currentTime >= activeEndSec || player.ended)) {
           player.pause();
           clearStopGuard();
+          if (typeof onEnded === 'function') onEnded();
         }
-      }, 80);
+      }, 100);
     };
     player.addEventListener('seeked', onSeeked);
     player.currentTime = targetStart;
@@ -1209,6 +1249,144 @@ document.getElementById('describeForm').onsubmit = async (e) => {
   }
 };
 
+// --- RANDOM MULTI-ROUND RUNNER (VI + EN) ---
+let randItems = [];
+let randCursor = -1;
+let randActive = false;
+let randModeActive = 'search';
+
+function stopRandomRun(updateMsg = true) {
+  randActive = false;
+  clearStopGuard();
+  player.pause();
+  const nextBtn = document.getElementById('nextRandomBtn');
+  const stopBtn = document.getElementById('stopRandomBtn');
+  if (nextBtn) nextBtn.disabled = randItems.length === 0;
+  if (stopBtn) stopBtn.disabled = true;
+  if (updateMsg && document.getElementById('randStatus')) {
+    document.getElementById('randStatus').textContent = 'Đã dừng phát ngẫu nhiên.';
+  }
+}
+
+function renderRandomQueue() {
+  const box = document.getElementById('randQueueBox');
+  if (!box) return;
+  if (!randItems.length) {
+    box.style.display = 'none';
+    box.replaceChildren();
+    return;
+  }
+  box.style.display = 'block';
+  box.replaceChildren();
+  randItems.forEach((it, idx) => {
+    const row = document.createElement('div');
+    row.className = 'corpus-item';
+    if (idx === randCursor) {
+      row.setAttribute('aria-current', 'true');
+      row.style.background = '#e2f4f1';
+      row.style.borderLeft = '3px solid #0f766e';
+      row.style.fontWeight = '600';
+    }
+    const langBadge = it.video_lang === 'en' ? 'EN' : 'VI';
+    row.innerHTML = `<strong>Lượt ${it.round_index}/${randItems.length}</strong> · <code>${langBadge}</code> · <strong>${escapeText(it.vid)}</strong> <code>[${fmtMs(it.start_ms)}–${fmtMs(it.end_ms)})</code> · ${escapeText(it.query.slice(0, 72))}`;
+    row.onclick = () => {
+      randActive = true;
+      document.getElementById('stopRandomBtn').disabled = false;
+      runRandomRound(idx);
+    };
+    box.appendChild(row);
+  });
+}
+
+async function runRandomRound(idx) {
+  const st = document.getElementById('randStatus');
+  if (!randItems.length) return;
+  if (idx >= randItems.length) {
+    randActive = false;
+    document.getElementById('stopRandomBtn').disabled = true;
+    document.getElementById('nextRandomBtn').disabled = false;
+    st.textContent = `Hoàn tất ${randItems.length}/${randItems.length} lượt ngẫu nhiên — bấm "Bắt đầu chạy ngẫu nhiên" để xáo trộn lượt mới.`;
+    return;
+  }
+  randCursor = idx;
+  renderRandomQueue();
+  const it = randItems[idx];
+  const langTxt = it.video_lang === 'en' ? 'Tiếng Anh' : 'Tiếng Việt';
+  st.textContent = `Đang phát lượt ${it.round_index}/${randItems.length} · ${langTxt} · ${it.vid} [${fmtMs(it.start_ms)}–${fmtMs(it.end_ms)})`;
+
+  if (randModeActive === 'search' && it.query) {
+    document.getElementById('queryInput').value = it.query;
+    const cid = document.getElementById('configSelector').value || null;
+    fetch('/api/search', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ query: it.query, k: 5, config_id: cid, overrides: collectOverrides() })
+    }).then(r => r.ok ? r.json() : null).then(d => {
+      if (d && randCursor === idx) renderResponse(d);
+    }).catch(() => {});
+  }
+
+  playSegment(it.vid, it.start_ms, it.end_ms, it.anchors_ms || [it.start_ms], true, () => {
+    if (randActive && randCursor === idx) {
+      setTimeout(() => {
+        if (randActive && randCursor === idx) runRandomRound(idx + 1);
+      }, 350);
+    }
+  });
+}
+
+document.getElementById('randomForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const st = document.getElementById('randStatus');
+  const startBtn = document.getElementById('startRandomBtn');
+  const nextBtn = document.getElementById('nextRandomBtn');
+  const stopBtn = document.getElementById('stopRandomBtn');
+  stopRandomRun(false);
+  startBtn.disabled = true;
+  st.textContent = 'Đang xáo trộn các lượt video ngẫu nhiên...';
+  try {
+    const rounds = Math.max(1, Math.min(20, Number(document.getElementById('randRounds').value || 6)));
+    const language = document.getElementById('randLang').value || 'all';
+    const mode = document.getElementById('randMode').value || 'search';
+    const clip_duration_s = Math.max(3, Math.min(20, Number(document.getElementById('randDur').value || 6)));
+    const config_id = document.getElementById('configSelector').value || null;
+    const res = await fetch('/api/random-rounds', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ rounds, language, mode, clip_duration_s, config_id }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      st.textContent = data.detail || 'Không tạo được danh sách lượt ngẫu nhiên.';
+      return;
+    }
+    randItems = data.items || [];
+    randModeActive = data.mode || mode;
+    if (!randItems.length) {
+      renderRandomQueue();
+      st.textContent = `Kho hiện tại chưa có video khớp bộ lọc '${language}' (Việt: ${data.available_vi_videos}, Anh: ${data.available_en_videos}).`;
+      nextBtn.disabled = true;
+      stopBtn.disabled = true;
+      return;
+    }
+    randActive = true;
+    nextBtn.disabled = false;
+    stopBtn.disabled = false;
+    st.textContent = `Đã tạo ${randItems.length} lượt ngẫu nhiên (kho có ${data.available_vi_videos} video Việt · ${data.available_en_videos} video Anh).`;
+    await runRandomRound(0);
+  } finally {
+    startBtn.disabled = false;
+  }
+};
+
+document.getElementById('nextRandomBtn').onclick = () => {
+  if (!randItems.length) return;
+  randActive = true;
+  document.getElementById('stopRandomBtn').disabled = false;
+  const nxt = randCursor + 1 < randItems.length ? randCursor + 1 : 0;
+  runRandomRound(nxt);
+};
+
+document.getElementById('stopRandomBtn').onclick = () => stopRandomRun(true);
+
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   if (e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') return;
@@ -1223,6 +1401,7 @@ document.addEventListener('keydown', (e) => {
 
 document.getElementById('searchForm').onsubmit = async (e) => {
   e.preventDefault();
+  stopRandomRun(false);
   const q = document.getElementById('queryInput').value.trim();
   if (!q) return;
   const cid = document.getElementById('configSelector').value || null;
@@ -1251,6 +1430,10 @@ document.getElementById('indexSelector').onchange = async (e) => {
     body: JSON.stringify({ index_name: target })
   });
   if (r.ok) {
+    stopRandomRun(false);
+    randItems = [];
+    randCursor = -1;
+    renderRandomQueue();
     document.getElementById('benchOutput').textContent = 'Chấm lại để đối chiếu trên kho vừa chọn.';
     currentHits = [];
     activeSegment = null;

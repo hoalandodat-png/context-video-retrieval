@@ -20,6 +20,8 @@ from sir.contracts import (
     DescribeVideoRequest,
     ExperimentConfig,
     ImageSearchRequest,
+    RandomRoundsRequest,
+    RandomRoundsResponse,
     RefineRequest,
     SearchRequest,
     SearchResponse,
@@ -45,7 +47,7 @@ from sir.encoders import (
     VietnameseTextEncoder,
 )
 from sir.evaluate import ABLATION_CONFIG_IDS, aggregate_scores, load_labels_jsonl, score_single_query
-from sir.reverse import explain_segment, search_by_clip, search_by_image
+from sir.reverse import explain_segment, generate_random_rounds, search_by_clip, search_by_image
 from sir.search import (
     apply_sandbox_overrides,
     compare_configs_ab,
@@ -64,9 +66,11 @@ class SwitchIndexRequest(BaseModel):
 def _infer_data_root_for_index(project_root: Path, index_name: str, explicit_data: str | Path | None = None) -> Path:
     if explicit_data:
         return Path(explicit_data)
-    if (index_name.startswith("public-vn") or index_name.startswith("ext-vn")) and (
-        project_root / "data" / "public_vn"
-    ).is_dir():
+    if (
+        index_name.startswith("public-vn")
+        or index_name.startswith("ext-vn")
+        or index_name.startswith("bilingual")
+    ) and (project_root / "data" / "public_vn").is_dir():
         return project_root / "data" / "public_vn"
     if index_name == "demo-smoke" and (project_root / "data" / "demo_smoke").is_dir():
         return project_root / "data" / "demo_smoke"
@@ -88,7 +92,7 @@ def _resolve_default_index_and_data(
         )
         return chosen_idx, chosen_data
 
-    for cand_name in ("dev-v1", "test-v1", "ext-vn-24", "ext-vn-12", "public-vn-v1", "demo-smoke"):
+    for cand_name in ("dev-v1", "test-v1", "bilingual-vi-en", "ext-vn-24", "ext-vn-12", "public-vn-v1", "demo-smoke"):
         cand_idx = project_root / "index" / cand_name
         if (cand_idx / "manifest.json").is_file():
             chosen_data = _infer_data_root_for_index(
@@ -237,7 +241,7 @@ def create_app(
     api = FastAPI(
         title="Scene Intelligence Retrieval API",
         version=__version__,
-        description="Tìm đoạn video tiếng Việt cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
+        description="Tìm đoạn video song ngữ Việt–Anh cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
     )
     api.state.runtime = runtime
 
@@ -400,7 +404,7 @@ def create_app(
     @api.get("/api/sample-queries")
     def sample_queries() -> list[dict[str, str]]:
         store = runtime.ensure_ready()
-        if store.version.startswith("ext-vn"):
+        if store.version.startswith("bilingual") or store.version.startswith("ext-vn"):
             examples = [
                 {"label": "1. Y tế (Rửa tay phòng bệnh)", "query": "hướng dẫn các bước rửa tay sạch bằng xà phòng và nước"},
                 {"label": "2. Không dấu (Tự khôi phục dấu)", "query": "hoi an so tan khach du lich vi bao damrey"},
@@ -410,13 +414,21 @@ def create_app(
                 {"label": "6. Đảo thứ tự (Cổng từ chối D1)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
                 {"label": "7. Đổi mã số sai (Cổng từ chối D1)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
             ]
-            if store.version == "ext-vn-24":
+            if store.version in ("ext-vn-24", "bilingual-vi-en"):
                 examples.extend([
                     {"label": "8. Nhật thực", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
                     {"label": "9. Bảo tàng", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
                     {"label": "10. Lễ hội", "query": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh giữa đường dưới bóng cây"},
                     {"label": "11. English (Washing hands)", "query": "washing hands with soap and water"},
                     {"label": "12. English (Solar eclipse)", "query": "solar eclipse crescent in the sky"},
+                ])
+            if store.version == "bilingual-vi-en":
+                examples.extend([
+                    {"label": "13. EN Video (Uber & cars)", "query": "one car serving 30 people instead of 30 cars"},
+                    {"label": "14. EN Video (Globalization)", "query": "diversifying supply chains and globalization differently"},
+                    {"label": "15. EN Video (Build school)", "query": "we built the school with the help of the community"},
+                    {"label": "16. VI → EN (Hợp tác toàn cầu)", "query": "Đây không phải là lúc cho xung đột hay phân cực mà là thời điểm xây dựng lòng tin"},
+                    {"label": "17. EN Video (TSA & DHS)", "query": "TSA officers confiscating more than 2,600 firearms nationwide"},
                 ])
             return examples
         if store.version.startswith("public-vn"):
@@ -479,6 +491,7 @@ def create_app(
         if store.manifest.get("split") == "test":
             raise HTTPException(status_code=403, detail="Tập Test chỉ được chấm bằng quy trình locked-test.")
         label_candidates = {
+            "bilingual-vi-en": project_root / "labels" / "bilingual_vi_en_eval.jsonl",
             "ext-vn-24": project_root / "labels" / "ext_vn24_eval.jsonl",
             "ext-vn-12": project_root / "labels" / "ext_vn12_eval.jsonl",
             "public-vn-v1": project_root / "labels" / "public_vn_eval.jsonl",
@@ -652,6 +665,25 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @api.post("/api/random-rounds", response_model=RandomRoundsResponse)
+    def api_random_rounds(req: RandomRoundsRequest | None = None) -> RandomRoundsResponse:
+        store = runtime.ensure_ready()
+        effective = req or RandomRoundsRequest()
+        cfg = runtime.default_config
+        if effective.config_id:
+            if effective.config_id not in runtime.configs:
+                raise HTTPException(
+                    status_code=422, detail=f"Không tìm thấy cấu hình '{effective.config_id}'"
+                )
+            cfg = runtime.configs[effective.config_id]
+        return generate_random_rounds(
+            store,
+            effective,
+            cfg,
+            image_encoder=runtime.image_encoder,
+            text_encoder=runtime.text_encoder,
+        )
 
     @api.get("/api/describe/{vid}", response_model=VideoDescriptionResponse)
     def api_describe_video_get(vid: str, mode: str = "auto") -> VideoDescriptionResponse:

@@ -268,8 +268,20 @@ _EN_PAT5_SEQ = re.compile(
 _EN_CONNECTOR_HINT = re.compile(r"\b(?:after|before|then|followed\s+by)\b", re.IGNORECASE)
 
 
+_EN_NON_EVENT_HEADS = (
+    "but ", "and ", "or ", "so ", "yet ", "however ", "because ", "though ", "although ",
+)
+
+
 def _clean_en(s: str) -> str:
     return unicodedata.normalize("NFC", s).strip(" ,.;:!?\"'“”")
+
+
+def _is_en_event_clause(s: str) -> bool:
+    low = s.lower()
+    if len(low.split()) < 2:
+        return False
+    return not any(low.startswith(h) for h in _EN_NON_EVENT_HEADS)
 
 
 def parse_english_ordered_clauses(query: str) -> list[str] | None:
@@ -283,24 +295,24 @@ def parse_english_ordered_clauses(query: str) -> list[str] | None:
         m1 = _EN_PAT1_AFTER_HEAD.match(cand)
         if m1:
             a, b = _clean_en(m1.group(1)), _clean_en(m1.group(2))
-            if a and b:
+            if _is_en_event_clause(a) and _is_en_event_clause(b):
                 return (parse_english_ordered_clauses(a) or [a]) + (parse_english_ordered_clauses(b) or [b])
         m2 = _EN_PAT2_BEFORE_HEAD.match(cand)
         if m2:
             b, a = _clean_en(m2.group(1)), _clean_en(m2.group(2))
-            if a and b:
+            if _is_en_event_clause(a) and _is_en_event_clause(b):
                 return (parse_english_ordered_clauses(a) or [a]) + (parse_english_ordered_clauses(b) or [b])
 
     m3 = _EN_PAT3_A_BEFORE_B.match(stripped)
     if m3 and not stripped.lower().startswith("before "):
         a, b = _clean_en(m3.group(1)), _clean_en(m3.group(2))
-        if a and b:
+        if _is_en_event_clause(a) and _is_en_event_clause(b):
             return (parse_english_ordered_clauses(a) or [a]) + (parse_english_ordered_clauses(b) or [b])
 
     m4 = _EN_PAT4_B_AFTER_A.match(stripped)
     if m4 and not stripped.lower().startswith("after "):
         b, a = _clean_en(m4.group(1)), _clean_en(m4.group(2))
-        if a and b:
+        if _is_en_event_clause(a) and _is_en_event_clause(b):
             return (parse_english_ordered_clauses(a) or [a]) + (parse_english_ordered_clauses(b) or [b])
 
     parts = [_clean_en(p) for p in _EN_PAT5_SEQ.split(stripped)]

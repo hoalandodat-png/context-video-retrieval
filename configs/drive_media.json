@@ -7,8 +7,8 @@
   "thumbs_archive": {
     "filename": "ext_vn24_thumbs.zip",
     "file_id": "1s1MOvfVpsHFvGSUQu0slIP-0zjsKpIfF",
-    "sha256": "d9af7dff16f9f438fe88fa64d599a7cf41773cd0f881425ba41732236cc5ab34",
-    "size_bytes": 215049316
+    "sha256": "cb2a2aed1d3a1ae3158479459cd42b782d774b43b97b19e86c3350c91ff0288d",
+    "size_bytes": 245208527
   },
   "videos": {
     "EXT01": {
@@ -154,6 +154,42 @@
       "file_id": "1Dm47AdY53wx4TZZaiyUcxiGjFox7wLME",
       "sha256": "4f7b177548ff8177c126c85a5b55061103d737fe7bb719962f6730c6e7722fe2",
       "size_bytes": 11868532
+    },
+    "EN01": {
+      "filename": "EN01.mp4",
+      "file_id": "1oEL2BvGnXs3Cb5GLHujSvDyNRkxTLC-N",
+      "sha256": "49acb18a98260613df6e01917d879c014868aacf24650449e219af72fe71ad57",
+      "size_bytes": 7056345
+    },
+    "EN02": {
+      "filename": "EN02.mp4",
+      "file_id": "1-zC7rizsDo_7qUnA74QHrGuJv9ydsSi9",
+      "sha256": "52211324fe5b08bec213e3a5c40f56bdc2de2d4ac86dfc2092086051a1fa6724",
+      "size_bytes": 19511438
+    },
+    "EN03": {
+      "filename": "EN03.mp4",
+      "file_id": "1U0_mo8RzY-Kqai-WUlI9O8uU0MkRhMyE",
+      "sha256": "8200b084333c08ea8ff32f5d75a437570fbd2a7fd465de2525bcff145747b9a6",
+      "size_bytes": 7148785
+    },
+    "EN04": {
+      "filename": "EN04.mp4",
+      "file_id": "16V3-bxX7zoETjzAfIrD6Xrg5O1UUg8e9",
+      "sha256": "7b46a0f71974fa36adb9b93f6a8b877907a839c8b7c32fddddbfadcda05f6edc",
+      "size_bytes": 4858413
+    },
+    "EN05": {
+      "filename": "EN05.mp4",
+      "file_id": "1EJoHAEip8zXFGw3Oj_vQa3oIOFDds9SA",
+      "sha256": "2cff103bf74bc711ddf0914cb8af67fa614eeaa9e1917b984d9e9b8feaa311e7",
+      "size_bytes": 6660803
+    },
+    "EN06": {
+      "filename": "EN06.mp4",
+      "file_id": "1wFzNHxlaj4POZgFWIX9Xn5L9qzPjTzBp",
+      "sha256": "0e6ad796122151e70b5502f5283ad3795592b9b76a9af11ed3f62b578a052266",
+      "size_bytes": 33078516
     }
   }
 }
