@@ -7,7 +7,6 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import sys
-import tempfile
 
 import numpy as np
 
@@ -19,7 +18,6 @@ from sir.evaluate import aggregate_scores, load_labels_jsonl, score_single_query
 from sir.reranker import (
     FEATURE_NAMES,
     PRIOR_WEIGHTS,
-    PairwiseLinearReranker,
     RerankTrainingQuery,
     train_pairwise_reranker,
 )
@@ -49,54 +47,19 @@ def collect_candidate_pool_for_query(
             "dedup_tiou_threshold": 0.85,
         }
     )
-    # Tái sử dụng trực tiếp luồng search_index bằng cách trích đặc trưng qua các hit trước khử trùng gắt
-    resp = search_index(
-        store, query_text, probe_cfg, image_encoder=image_encoder, text_encoder=text_encoder, k=20
-    )
-    if len(resp.hits) < 2:
-        return None
-
-    # Dựng lại vector đặc trưng 10 chiều từ channel_votes & thông tin hit
+    # Dùng đúng đặc trưng của bước xếp hạng, trước khi rút gọn bằng chứng cho giao diện.
     feats: list[np.ndarray] = []
+    resp = search_index(
+        store, query_text, probe_cfg, image_encoder=image_encoder, text_encoder=text_encoder,
+        k=20, candidate_features=feats,
+    )
+    if len(feats) != len(resp.hits):
+        raise ValueError(f"{lbl.qid}: thiếu đặc trưng cho truy vấn đơn sự kiện")
+    if not feats:
+        # Không có ứng viên là một lần trượt, vẫn phải tính vào mẫu số LOVO.
+        feats.append(np.zeros(len(FEATURE_NAMES)))
     tious: list[float] = []
     for h in resp.hits:
-        v_map = {"image": 0.0, "ASR": 0.0, "OCR": 0.0, "ASR_SEM": 0.0, "PLATEAU": 0.0, "SCENE_OCR": 0.0}
-        core_ch: set[str] = set()
-        for vt in h.channel_votes:
-            still_ov = True
-            if not vt.in_halo and vt.channel in ("ASR", "OCR", "ASR_SEM"):
-                still_ov = any(
-                    (ev.kind == vt.channel or (vt.channel in ("ASR", "ASR_SEM") and ev.kind == "ASR+SEM"))
-                    and not ev.in_halo
-                    and ev.end_ms is not None
-                    and min(h.end_ms, ev.end_ms) > max(h.start_ms, ev.at_ms)
-                    for ev in h.evidence
-                )
-            val = vt.rrf_score * (base_cfg.halo_weight if (not vt.in_halo and not still_ov) else 1.0)
-            if not vt.in_halo and still_ov and vt.channel in ("image", "ASR", "OCR", "ASR_SEM"):
-                core_ch.add(vt.channel)
-            if vt.channel in v_map:
-                v_map[vt.channel] += val
-        vote_sum = sum(v_map.values())
-        speech_corrob = max(0.0, h.score - vote_sum)
-        best_img = max((ev.raw_score for ev in h.evidence if ev.kind == "image"), default=0.0)
-        # Ước lượng độ phủ từ tổng phiếu chữ/lời
-        lex_est = min(1.0, (v_map["ASR"] + v_map["OCR"]) * 25.0)
-        feat = np.array(
-            [
-                v_map["image"],
-                v_map["ASR"],
-                v_map["OCR"],
-                v_map["ASR_SEM"],
-                v_map["PLATEAU"],
-                v_map["SCENE_OCR"],
-                speech_corrob,
-                0.008 * lex_est,
-                0.020 * max(0.0, best_img - 0.13),
-                0.004 if len(core_ch) >= 2 else 0.0,
-            ],
-            dtype=np.float64,
-        )
         best_tiou = max(
             (
                 compute_tiou(h.start_ms, h.end_ms, ans.start_ms, ans.end_ms)
@@ -105,7 +68,6 @@ def collect_candidate_pool_for_query(
             ),
             default=0.0,
         )
-        feats.append(feat)
         tious.append(best_tiou)
 
     target_vids = tuple(sorted({a.vid for a in lbl.answers}))
@@ -113,7 +75,7 @@ def collect_candidate_pool_for_query(
         qid=lbl.qid,
         target_vids=target_vids,
         features=np.vstack(feats),
-        tious=np.asarray(tious, dtype=np.float64),
+        tious=np.asarray(tious or [0.0], dtype=np.float64),
     )
 
 
@@ -149,6 +111,14 @@ def main() -> None:
     base_cfg = ExperimentConfig.from_yaml(args.config).model_copy(update={"use_learned_reranker": False})
     store = IndexStore.open(args.index, verify_hashes=True)
     try:
+        if store.manifest["split"] == "test":
+            raise ValueError("Không huấn luyện trên tập Test")
+        labels = load_labels_jsonl(args.labels)
+        if not labels or any(lbl.split != store.manifest["split"] for lbl in labels):
+            raise ValueError("Bộ nhãn rỗng hoặc khác tập với chỉ mục")
+        if any(a.vid not in store.videos or a.end_ms > store.videos[a.vid].duration_ms
+               for lbl in labels for a in lbl.answers):
+            raise ValueError("Có đáp án ngoài chỉ mục hoặc quá thời lượng video")
         enc_id = str(store.manifest["encoder_id"])
         txt_id = str(store.manifest.get("text_encoder_id") or "")
         img_enc = (
@@ -161,8 +131,6 @@ def main() -> None:
             if (not txt_id or txt_id.startswith("mock/"))
             else VietnameseTextEncoder(model_id=txt_id)
         )
-        labels = load_labels_jsonl(args.labels)
-
         print("[1/4] Thu thập tập ứng viên đa phương thức (có dấu + không dấu)...")
         pool: list[RerankTrainingQuery] = []
         for lbl in labels:
@@ -175,14 +143,15 @@ def main() -> None:
                     pool.append(sample)
         print(f"      Thu được {len(pool)} mẫu truy vấn đơn sự kiện trên {len(store.videos)} video.")
 
-        print("[2/4] Chạy kiểm định chéo 12-fold Leave-One-Video-Out (LOVO-CV)...")
+        print(f"[2/4] Chạy kiểm định chéo {len(store.videos)}-fold Leave-One-Video-Out (LOVO-CV)...")
         all_vids = sorted(store.videos.keys())
         oof_by_qid: dict[str, tuple[int, int, int, int]] = {}
         fold_summaries: list[dict[str, object]] = []
 
         for held_vid in all_vids:
             train_sub = [s for s in pool if held_vid not in s.target_vids]
-            val_sub = [s for s in pool if held_vid in s.target_vids]
+            # Một câu có thể khớp nhiều video (PUB08). Chỉ chấm một lần, ở mã nhỏ nhất.
+            val_sub = [s for s in pool if held_vid == min(s.target_vids)]
             if not val_sub:
                 continue
             fold_model, fold_stats = train_pairwise_reranker(
@@ -219,6 +188,8 @@ def main() -> None:
             )
 
         oof_total = len(oof_by_qid)
+        if oof_total != len(pool):
+            raise ValueError("Truy vấn LOVO thiếu video đích hoặc trùng mã")
         oof_r1_05 = sum(v[0] for v in oof_by_qid.values())
         oof_r1_07 = sum(v[1] for v in oof_by_qid.values())
         prior_r1_05 = sum(v[2] for v in oof_by_qid.values())
@@ -250,7 +221,7 @@ def main() -> None:
         for name, pw, lw in zip(FEATURE_NAMES, PRIOR_WEIGHTS, final_model.weights):
             print(f"      {name:<20s}: prior={pw:.3f} -> learned={lw:.4f}")
 
-        print("[4/4] Kiểm chứng toàn trình End-to-End (36 câu có dấu + 36 câu không dấu)...")
+        print(f"[4/4] Kiểm chứng toàn trình ({len(labels)} câu có dấu + {len(labels)} câu không dấu)...")
         trained_cfg = base_cfg.model_copy(
             update={"use_learned_reranker": True, "reranker_path": str(weights_path)}
         )
@@ -270,7 +241,12 @@ def main() -> None:
             "fit_stats": final_stats,
             "lovo_cv": meta["lovo_cv_out_of_fold"],
             "folds": fold_summaries,
-            "end_to_end_ext_vn12": {
+            "index": store.version,
+            "out_of_fold_by_query": {
+                qid: dict(zip(("learned_05", "learned_07", "prior_05", "prior_07"), row))
+                for qid, row in sorted(oof_by_qid.items())
+            },
+            "end_to_end_ext_vn12" if store.version == "ext-vn-12" else "end_to_end": {
                 "accented_prior": acc_prior,
                 "accented_learned": acc_learned,
                 "unaccented_prior": plain_prior,

@@ -25,6 +25,7 @@ from sir.drive_media import (
     DriveMediaError,
     ensure_thumbs_archive_cached,
     get_drive_cache_status,
+    get_external_media_cache_dir,
     resolve_or_fetch_thumb,
     resolve_or_fetch_video,
 )
@@ -78,7 +79,7 @@ def _resolve_default_index_and_data(
         )
         return chosen_idx, chosen_data
 
-    for cand_name in ("dev-v1", "test-v1", "ext-vn-12", "public-vn-v1", "demo-smoke"):
+    for cand_name in ("dev-v1", "test-v1", "ext-vn-24", "ext-vn-12", "public-vn-v1", "demo-smoke"):
         cand_idx = project_root / "index" / cand_name
         if (cand_idx / "manifest.json").is_file():
             chosen_data = _infer_data_root_for_index(
@@ -242,6 +243,11 @@ def create_app(
     @api.get("/health")
     def health() -> dict[str, object]:
         store = runtime.ensure_ready()
+        cache = get_external_media_cache_dir()
+        local_count = sum(
+            (runtime.data_root / v.rel_path).is_file() or (cache / v.rel_path).is_file()
+            for v in store.videos.values()
+        )
         return {
             "status": "ready",
             "index": store.version,
@@ -249,6 +255,7 @@ def create_app(
             "encoder_id": store.manifest.get("encoder_id"),
             "hybrid_text_encoder": store.manifest.get("text_encoder_id") or None,
             "counts": store.manifest.get("counts", {}),
+            "local_video_count": local_count,
             "default_config": runtime.default_config.config_id,
             "available_configs": sorted(runtime.configs.keys()),
             "available_indexes": runtime.list_available_indexes(),
@@ -385,7 +392,7 @@ def create_app(
     def sample_queries() -> list[dict[str, str]]:
         store = runtime.ensure_ready()
         if store.version.startswith("ext-vn"):
-            return [
+            examples = [
                 {"label": "1. Y tế (Rửa tay phòng bệnh)", "query": "hướng dẫn các bước rửa tay sạch bằng xà phòng và nước"},
                 {"label": "2. Không dấu (Tự khôi phục dấu)", "query": "hoi an so tan khach du lich vi bao damrey"},
                 {"label": "3. Chữ trên hình (OCR đa dòng)", "query": "Màn hình thông báo trường hợp khẩn cấp xin gọi 9-1-1 hoặc 877-ASK-LAPD"},
@@ -394,6 +401,13 @@ def create_app(
                 {"label": "6. Đảo thứ tự (Cổng từ chối D1)", "query": "Thời gian cao điểm lên tới bảy mươi đến một trăm bộ hồ sơ trước khi mỗi ngày tiếp nhận trung bình ba mươi đến năm mươi hồ sơ"},
                 {"label": "7. Đổi mã số sai (Cổng từ chối D1)", "query": "Cảnh thông báo lệ phí đổi bằng lái là 850000 đồng trên thẻ ĐỀ SỐ 999"},
             ]
+            if store.version == "ext-vn-24":
+                examples.extend([
+                    {"label": "8. Nhật thực", "query": "Người quay nói đã gần một giờ và vẫn còn hình lưỡi liềm"},
+                    {"label": "9. Bảo tàng", "query": "Viện Bảo tàng Di sản Người Việt gây quỹ để mở rộng hoạt động"},
+                    {"label": "10. Lễ hội", "query": "Đoàn người mặc áo đỏ quần trắng xoay chiếc kiệu có rèm xanh giữa đường dưới bóng cây"},
+                ])
+            return examples
         if store.version.startswith("public-vn"):
             return [
                 {"label": "1. Đa kênh (Ảnh+Lời+Chữ)", "query": "cấp đổi giấy phép lái xe tại bưu điện"},
@@ -446,18 +460,25 @@ def create_app(
         )
 
     @api.post("/api/quick-benchmark")
-    def api_quick_benchmark(full: bool = False, no_diacritics: bool = False) -> dict[str, object]:
+    def api_quick_benchmark(
+        full: bool = False, no_diacritics: bool = False, unseen: bool = False,
+    ) -> dict[str, object]:
         """Chấm nhanh 7 cấu hình hoặc chấm đủ 10 cấu hình và đối chiếu từng câu D1."""
         store = runtime.ensure_ready()
         if store.manifest.get("split") == "test":
             raise HTTPException(status_code=403, detail="Tập Test chỉ được chấm bằng quy trình locked-test.")
         label_candidates = {
+            "ext-vn-24": project_root / "labels" / "ext_vn24_eval.jsonl",
             "ext-vn-12": project_root / "labels" / "ext_vn12_eval.jsonl",
             "public-vn-v1": project_root / "labels" / "public_vn_eval.jsonl",
             "dev-v1": project_root / "labels" / "dev.jsonl",
             "demo-smoke": project_root / "labels" / "sample_v01.jsonl",
         }
         lbl_path = label_candidates.get(store.version)
+        if unseen:
+            if store.version != "ext-vn-24":
+                raise HTTPException(status_code=422, detail="PUB37–PUB72 chỉ dùng với ext-vn-24.")
+            lbl_path = project_root / "labels" / "ext_vn24_unseen_eval.jsonl"
         if lbl_path is None or not lbl_path.is_file():
             raise HTTPException(
                 status_code=404,
@@ -522,6 +543,7 @@ def create_app(
             "index": store.version,
             "split": store.manifest["split"],
             "label_file": lbl_path.name,
+            "unseen": unseen,
             "no_diacritics": no_diacritics,
             "total_queries": len(labels),
             "rows": rows,

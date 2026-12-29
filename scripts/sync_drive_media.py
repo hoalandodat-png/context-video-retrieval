@@ -4,7 +4,7 @@ Ví dụ sử dụng trên Windows PowerShell:
   # 1. Xem trạng thái liên kết Google Drive và bộ đệm ngoài dự án
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --status
 
-  # 2. Tải sẵn toàn bộ 12 video + ảnh thu nhỏ từ Google Drive về bộ đệm ngoài dự án (%LOCALAPPDATA%)
+  # 2. Tải sẵn các video đã đăng ký và ảnh thu nhỏ vào bộ đệm ngoài dự án (%LOCALAPPDATA%)
   .\\.venv\\Scripts\\python.exe scripts\\sync_drive_media.py --prefetch
 
   # 3. Đổi sang một link thư mục Google Drive mới hoặc đăng ký thêm video V01..V30 trên Drive

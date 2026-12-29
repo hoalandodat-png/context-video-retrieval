@@ -1160,6 +1160,7 @@ def search_index(
     override_qvec: np.ndarray | None = None,
     restrict_vids: set[str] | None = None,
     adjust_vector: Callable[[np.ndarray], np.ndarray] | None = None,
+    candidate_features: list[np.ndarray] | None = None,
 ) -> SearchResponse:
     """Thực thi trọn luồng truy xuất 5 bước trên chỉ mục bất biến `store` kèm vi phân độ trễ & giải phẫu điểm."""
     t0 = time.perf_counter()
@@ -1428,6 +1429,9 @@ def search_index(
 
     final_hits: list[SearchHit] = []
     for rank_i, h in enumerate(deduped[:k], start=1):
+        # Training needs the exact features used for scoring, before display truncation.
+        if candidate_features is not None and h.features is not None:
+            candidate_features.append(h.features)
         primary_anchor = h.anchors_ms[0] if h.anchors_ms else (h.start_ms + h.end_ms) // 2
         thumb_url, resolved_fid, strip = _build_filmstrip(
             store, h.vid, primary_anchor, halo_ms=cfg.halo_ms

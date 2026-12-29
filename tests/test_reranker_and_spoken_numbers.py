@@ -14,6 +14,35 @@ from sir.reranker import (
 from sir.vietnamese import extract_number_or_code_tokens
 
 
+def test_ingest_skips_punctuation_before_embedding_and_storage(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import sys
+    from sir import ingest
+    from sir.storage import IndexStore
+
+    manifest = tmp_path / "source.csv"
+    manifest.write_text(
+        "vid,rel_path,duration_ms,source_group,split,rights,sha256\n"
+        "V01,playback/V01.mp4,5000,S1,dev,CC0,sha\n", encoding="utf-8",
+    )
+    asr = tmp_path / "asr.jsonl"
+    asr.write_text("".join(
+        json.dumps(dict(vid="V01", kind="ASR", start_ms=i * 1000, end_ms=i * 1000 + 900, text=text)) + "\n"
+        for i, text in enumerate(["xin chào", " . ", "...", "các bạn"])
+    ), encoding="utf-8")
+    idx = tmp_path / "idx"
+    monkeypatch.setattr(sys, "argv", ["sir.ingest", "--mock", "--manifest", str(manifest),
+                                     "--data-root", str(tmp_path), "--out", str(idx), "--asr-jsonl", str(asr)])
+    ingest.main()
+    store = IndexStore.open(idx, verify_hashes=True)
+    try:
+        assert store.manifest["counts"]["asr"] == 2
+        assert store.text_evidence_ids.tolist() == [1, 2]
+        assert store.text_vectors.shape[0] == 2
+    finally:
+        store.close()
+
+
 def test_vietnamese_spoken_compound_numbers_accented_and_ascii() -> None:
     # Số đếm ghép tiếng Việt có dấu và không dấu
     assert extract_number_or_code_tokens("nhiệt độ lên tới ba mươi tám độ") == ["38"]

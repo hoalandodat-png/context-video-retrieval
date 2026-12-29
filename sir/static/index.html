@@ -229,6 +229,7 @@
     <div class="drawer" id="benchDrawer">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <strong>So sánh 10 cấu hình A1–D1</strong>
+        <label id="benchUnseenLabel" hidden><input type="checkbox" id="benchUnseen" /> Chỉ chấm 36 câu mới (PUB37–PUB72)</label>
         <label><input type="checkbox" id="benchNoDiacritics" /> Chấm câu không dấu</label>
         <button type="button" class="accent small" id="runBenchBtn">Chấm trên kho hiện tại</button>
       </div>
@@ -694,17 +695,18 @@ document.getElementById('runBenchBtn').onclick = async () => {
   const btn = document.getElementById('runBenchBtn');
   const selector = document.getElementById('indexSelector');
   const variant = document.getElementById('benchNoDiacritics');
-  btn.disabled = selector.disabled = variant.disabled = true;
+  const unseen = document.getElementById('benchUnseen');
+  btn.disabled = selector.disabled = variant.disabled = unseen.disabled = true;
   out.textContent = 'Đang chấm 10 cấu hình A1–D1…';
   try {
-    const res = await fetch(`/api/quick-benchmark?full=true&no_diacritics=${variant.checked}`, {method: 'POST'});
+    const res = await fetch(`/api/quick-benchmark?full=true&no_diacritics=${variant.checked}&unseen=${unseen.checked}`, {method: 'POST'});
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Không thể chấm trên kho này.');
     renderBenchmark(out, data);
   } catch (err) {
     out.textContent = err.message;
   } finally {
-    btn.disabled = selector.disabled = variant.disabled = false;
+    btn.disabled = selector.disabled = variant.disabled = unseen.disabled = false;
   }
 };
 
@@ -847,12 +849,15 @@ async function refreshHealth() {
     if (r.ok) {
       const h = await r.json();
       configsDetail = h.configs_detail || {};
+      document.getElementById('benchUnseenLabel').hidden = h.index !== 'ext-vn-24';
+      if (h.index !== 'ext-vn-24') document.getElementById('benchUnseen').checked = false;
       badge.textContent = `${h.index} · ${h.counts.videos || 0} video · ${h.counts.asr || 0} ASR · ${h.counts.ocr || 0} OCR`;
       const dBadge = document.getElementById('driveBadge');
       if (dBadge && h.drive_media && h.drive_media.configured) {
         dBadge.style.display = 'inline-block';
         dBadge.href = h.drive_media.folder_url || '#';
-        dBadge.textContent = `Drive (${h.drive_media.cached_video_count}/${h.drive_media.total_drive_videos} video)`;
+        dBadge.textContent = `Trên máy ${h.local_video_count}/${h.counts.videos} · Drive ${h.drive_media.total_drive_videos} mã`;
+        dBadge.title = 'Số video của kho hiện tại trên máy và tổng số mã đã cấu hình trên Google Drive';
       }
       alertBox.style.display = 'none';
 

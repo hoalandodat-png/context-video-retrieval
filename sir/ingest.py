@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 import numpy as np
 
@@ -40,6 +41,7 @@ from sir.storage import (
     ShotRecord,
     VideoRecord,
     build_index_atomic,
+    indexable_asr_records,
     sha256_file,
 )
 
@@ -195,11 +197,16 @@ def extract_frames_1fps_with_pts(
     if fps <= 0:
         raise ValueError(f"fps phải > 0, nhận {fps}")
     thumbs_dir.mkdir(parents=True, exist_ok=True)
-    for old in thumbs_dir.glob(f"{vid}_*.jpg"):
-        old.unlink()
+    # A cancelled FFmpeg process must not remove an earlier, usable set of thumbnails.
+    with tempfile.TemporaryDirectory(dir=thumbs_dir) as staging:
+        return _extract_frames(playback_mp4, vid, thumbs_dir, fps, Path(staging))
 
+
+def _extract_frames(
+    playback_mp4: Path, vid: str, thumbs_dir: Path, fps: float, staging: Path
+) -> list[tuple[Path, int, str]]:
     ffmpeg_exe = resolve_ffmpeg_binary("ffmpeg")
-    pattern = thumbs_dir / f"{vid}_raw_%05d.jpg"
+    pattern = staging / "frame_%05d.jpg"
     cmd = [
         ffmpeg_exe,
         "-y",
@@ -217,7 +224,9 @@ def extract_frames_1fps_with_pts(
     if res.returncode != 0:
         raise RuntimeError(f"Trích khung hình FFmpeg thất bại cho {vid}: {res.stderr[-500:]}")
 
-    jpgs = sorted(thumbs_dir.glob(f"{vid}_raw_*.jpg"))
+    jpgs = sorted(staging.glob("frame_*.jpg"))
+    if not jpgs:
+        raise RuntimeError(f"FFmpeg không trích được ảnh cho {vid}")
     pts_list = parse_showinfo_pts_ms(res.stderr)
     step_ms = int(round(1000.0 / fps))
     out: list[tuple[Path, int, str]] = []
@@ -228,10 +237,12 @@ def extract_frames_1fps_with_pts(
         else:
             target_name = f"{vid}_{pts_ms:07d}ms.jpg"
         target_path = thumbs_dir / target_name
-        if target_path.exists():
-            target_path.unlink()
-        jpg.rename(target_path)
+        jpg.replace(target_path)
         out.append((target_path, pts_ms, target_name))
+    names = {name for _, _, name in out}
+    for old in thumbs_dir.glob(f"{vid}_*.jpg"):
+        if old.name not in names and re.fullmatch(r"(?:raw_)?\d+(?:ms)?", old.stem[len(vid) + 1:]):
+            old.unlink()
     return out
 
 
@@ -373,6 +384,7 @@ def main() -> None:
     audio_meta: dict[str, tuple[bool, int, Path]] = {}
 
     for v in raw_videos:
+        print(f"[{len(updated_videos) + 1}/{len(raw_videos)}] {v.vid}", flush=True)
         playback_file = data_root / v.rel_path
         if args.raw_dir and not playback_file.is_file():
             raw_cand = Path(args.raw_dir) / Path(v.rel_path).name
@@ -526,11 +538,12 @@ def main() -> None:
             cached_ocr.extend(new_refined_ocr)
         evidences.extend(cached_ocr)
 
+    asr_only = indexable_asr_records(evidences)
+    print(f"[Index] {len(frames)} frames, {len(asr_only)} ASR", flush=True)
     if args.mock:
         mock_enc = DeterministicBagEncoder(dim=64)
         encoder_id = mock_enc.encoder_id
         frame_vecs = mock_enc.encode_texts([f"{fr.vid} {fr.pts_ms}" for fr in frames])
-        asr_only = [e for e in evidences if e.kind == "ASR" and e.raw_text.strip()]
         text_enc_id = mock_enc.model_id if asr_only else ""
         asr_vecs = mock_enc.encode_texts([e.raw_text for e in asr_only]) if asr_only else None
     else:
@@ -546,7 +559,6 @@ def main() -> None:
 
         asr_vecs = None
         text_enc_id = ""
-        asr_only = [e for e in evidences if e.kind == "ASR" and e.raw_text.strip()]
         if args.hybrid_text_encoder and asr_only:
             t_enc = VietnameseTextEncoder(
                 model_id=args.hybrid_text_encoder or DEFAULT_TEXT_EMBED_ID

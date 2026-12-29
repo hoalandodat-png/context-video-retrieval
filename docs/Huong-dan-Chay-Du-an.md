@@ -6,25 +6,26 @@ Các lệnh dưới đây chạy trên **Windows PowerShell** từ thư mục g�
 cd "F:\ĐỒ ÁN TỐT NGHIỆP"
 ```
 
-## 1. Chạy giao diện web trên kho 12 video tiếng Việt (`ext-vn-12`)
+## 1. Chạy giao diện web trên kho 24 video tiếng Việt (`ext-vn-24`)
 
-Chỉ mục đa phương thức `index/ext-vn-12` và `index/public-vn-v1` đã được đóng gói sẵn trong kho mã nguồn. Các tệp video chuẩn hóa (`EXT01.mp4` – `EXT12.mp4`) và gói ảnh thu nhỏ (`ext_vn12_thumbs.zip`) được tách ra thư mục Google Drive riêng để giữ kho mã nhẹ:
+Kho mã có sẵn chỉ mục `index/ext-vn-24`, `index/ext-vn-12` và `index/public-vn-v1`. Tìm kiếm và chấm điểm chỉ cần chỉ mục và trọng số mô hình. Để phát video và hiện ảnh thu nhỏ, ứng dụng tìm trong bộ đệm ngoài dự án. Xem [nguồn của 24 video](Nguon-video-Ext-VN-24.md).
 
 - Thư mục Google Drive: `SIR-DATN-Videos` (`https://drive.google.com/drive/folders/1j7ku5fH1J1cJnb6OIJPmOcJm2jGR1mW1`)
 - Tệp ánh xạ ID và mã băm `SHA-256`: [configs/drive_media.json](../configs/drive_media.json)
 - Thư mục đệm cục bộ (nằm ngoài dự án): `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache` (có thể đổi qua biến môi trường `SIR_MEDIA_CACHE_DIR`)
 
-Khi chạy sang máy khác chưa đăng nhập tài khoản Drive sở hữu thư mục trên, hãy mở quyền chia sẻ thư mục `SIR-DATN-Videos` ở chế độ *Anyone with the link: Viewer* để tiện ích tải qua HTTPS hoạt động không cần OAuth.
+Kiểm tra bộ đệm hoặc tải về các tệp đã đăng ký trong cấu hình Drive. Việc tải tự động qua HTTPS phụ thuộc vào quyền đọc tệp. Danh sách tệp trong cấu hình không xác nhận trạng thái quyền của tài khoản.
 
 ```powershell
-# Kiểm tra trạng thái bộ đệm ngoài dự án
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status
-
-# (Tùy chọn) Tải trước toàn bộ 12 video và ảnh thu nhỏ về máy để dùng khi không có mạng
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --prefetch
+```
 
-# Gắn thêm một video mới từ link Google Drive vào configs/drive_media.json
-.\.venv\Scripts\python.exe scripts\sync_drive_media.py --register V01 "https://drive.google.com/file/d/<FILE_ID>/view"
+Nếu không có quyền truy cập Drive hoặc thiếu tệp, có thể dựng bộ đệm trực tiếp từ Wikimedia Commons với FFmpeg và FFprobe. Lệnh này giữ MP4 hiện có và tạo lại ảnh của cả 24 video. Script cập nhật CSV theo tệp trên máy, nên kiểm tra khác biệt nếu dùng bản FFmpeg khác.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_public_vn_corpus.py --subset 24 --extract-thumbs
+.\.venv\Scripts\python.exe -m sir.check --index index/ext-vn-24
 ```
 
 ### Tải trọng số khôi phục dấu cho truy vấn không dấu
@@ -41,7 +42,7 @@ Nếu chưa tải mô hình này, hệ thống vẫn tìm bằng câu gốc trê
 ### Khởi động máy chủ web
 
 ```powershell
-# Mở máy chủ trên kho ext-vn-12 tại http://127.0.0.1:8000
+# Mở máy chủ trên kho ext-vn-24 tại http://127.0.0.1:8000
 .\.venv\Scripts\python.exe -m uvicorn sir.api:app --host 127.0.0.1 --port 8000
 
 # Hoặc dựng nhanh chỉ mục giả lập 60 giây trên CPU (không cần GPU hay mạng)
@@ -49,10 +50,10 @@ Nếu chưa tải mô hình này, hệ thống vẫn tìm bằng câu gốc trê
 ```
 
 Giao diện tại `http://127.0.0.1:8000` gồm các phần:
-1. **Chọn chỉ mục và cấu hình (`A1..D1`):** Chuyển trực tiếp giữa `ext-vn-12`, `public-vn-v1`, `demo-smoke`, `dev-v1` trên thanh trên cùng.
+1. **Chọn chỉ mục và cấu hình (`A1..D1`):** Chuyển trực tiếp giữa `ext-vn-24`, `ext-vn-12`, `public-vn-v1`, `demo-smoke`, `dev-v1` trên thanh trên cùng.
 2. **Tham số:** Thử thay đổi trọng số kênh, giới hạn khoảng cách hai sự kiện, hoặc bật/tắt tự thêm dấu ngay trong phiên mà không ghi đè tệp YAML gốc.
 3. **So sánh 2 cấu hình:** Chạy song song 2 cấu hình (ví dụ `A1` và `D1`) trên cùng câu truy vấn để so khoảng thời gian hạng 1.
-4. **Chấm A1–D1:** Chạy đủ 10 cấu hình trên bộ nhãn của kho đang mở (có tùy chọn chấm bản bỏ dấu), lọc xem riêng các câu `D1` trượt và bấm phát trực tiếp đoạn dự đoán cạnh các khoảng nhãn gốc.
+4. **Chấm A1–D1:** Chạy đủ 10 cấu hình trên bộ nhãn của kho đang mở (có tùy chọn chấm bản bỏ dấu), trên `ext-vn-24` có thể chọn riêng PUB37–PUB72 hoặc cả 72 câu. Lọc các câu `D1` trượt và bấm phát trực tiếp đoạn dự đoán cạnh các khoảng nhãn gốc.
 5. **Xem dữ liệu kho & Lọc lượt 2:** Tra cứu danh sách cảnh `PySceneDetect`, lời thoại `PhoWhisper` và chữ `VietOCR` theo từng video, xem bảng đóng góp điểm RRF và tinh chỉnh kết quả bằng phản hồi liên quan lượt 2.
 
 Để dừng máy chủ web đang chạy nền trước khi đo hiệu năng dòng lệnh:

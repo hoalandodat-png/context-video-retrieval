@@ -1,0 +1,351 @@
+{
+  "index": "ext-vn-24",
+  "manifest_sha256": "6f8a4f89440ee9808deef2d37dc5c1c88ba5dcf166d82be4064a1b2e1c189350",
+  "labels_sha256": "3cc6b5a4c62a42159ae0ebbd2df69bbfdb2276724d25fc27da548d94dc47d8a9",
+  "source_labels_sha256": "3cc6b5a4c62a42159ae0ebbd2df69bbfdb2276724d25fc27da548d94dc47d8a9",
+  "query_variant": "original",
+  "restoration_model": {
+    "id": "ai4irl/clavi-accent-restoration",
+    "revision": "940c6d81842f88c0ca70b166a3031e0dd54e5dec"
+  },
+  "disable_restoration": false,
+  "disable_visual_grouping": false,
+  "code_sha256": {
+    "sir/search.py": "c0bb117e70db950c9070c52c66a7100dfc76f797a93503199f64c39a5462172a",
+    "sir/vietnamese.py": "d88a2f0c86cc9bc71acddd6cc1f31a2b6b964b649df6afef89ab77ce18b64590",
+    "sir/evaluate.py": "3742dc6e2b30e4d05d2b95a56adfa458010c720f313b07aa62ac4723ac94893f",
+    "sir/contracts.py": "9a918ae53272979d6a86ddd07a80260eeffae56e29becb18e06808ca71acf1c7",
+    "sir/encoders.py": "490bc87a385777a894b8d7102ad98cbd57e4b5ebe203c983bb14adf7cda9fce3",
+    "sir/diacritics.py": "e813afd4036f74f30b3723b18056fa2f39745318f8501e57664f72cbbea4da90",
+    "sir/storage.py": "aedfbeb821f017f3dbe4682a204675f25e1294cb9487e4f9118dc68f6f706332",
+    "sir/visual_scenes.py": "e77ae82027267898456096900feb8b5ca1a5c1f14e4953759cd3a09669ebc6c3",
+    "sir/reranker.py": "75e795a1df7e1ca35fd89735edb47ce6cf81bfa302fc4ae59aaa37b71d3e026b",
+    "scripts/run_experiments.py": "784757b35168e2c2d74c15bcb8454e6a4dc061177b7fc411adccf15a280daeda"
+  },
+  "configs": {
+    "A1": {
+      "config_id": "A1",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 24,
+      "r1_05_hits": 5,
+      "r5_05_hits": 11,
+      "r1_07_hits": 2,
+      "r5_07_hits": 5,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "e4a8a3a25e4a2f33fc46f7564b0435992da175aeb8b1830c7444019f93c8d7a0",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "A2": {
+      "config_id": "A2",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 24,
+      "r1_05_hits": 8,
+      "r5_05_hits": 16,
+      "r1_07_hits": 5,
+      "r5_07_hits": 9,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "538e0a5439d7d443fee5e1c93a8514cc99bbc59ce28271418da6e1d7b94b0969",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "A3": {
+      "config_id": "A3",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 17,
+      "r1_05_hits": 6,
+      "r5_05_hits": 12,
+      "r1_07_hits": 3,
+      "r5_07_hits": 5,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "65aaa7143a6cda56831179250dcfe7e767345e4cc08e1424d581c58b4dc85a9d",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "B1": {
+      "config_id": "B1",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 25,
+      "r1_05_hits": 5,
+      "r5_05_hits": 17,
+      "r1_07_hits": 2,
+      "r5_07_hits": 9,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "951ccdc683ef331f88b20cc6b1a247305ae9686cf6742b2557234276824a0819",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "B2": {
+      "config_id": "B2",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 25,
+      "r1_05_hits": 5,
+      "r5_05_hits": 16,
+      "r1_07_hits": 2,
+      "r5_07_hits": 8,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "f479c27307fb9080f431c41bececd78146f2118973e573f1e3975bffc1f94aeb",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "B3": {
+      "config_id": "B3",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 26,
+      "r1_05_hits": 1,
+      "r5_05_hits": 10,
+      "r1_07_hits": 0,
+      "r5_07_hits": 4,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "407447c818aa409da3445705fdd2ef0a5b62a9cc8050d1518faf5e36f4134553",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "B4": {
+      "config_id": "B4",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 30,
+      "r1_05_hits": 4,
+      "r5_05_hits": 15,
+      "r1_07_hits": 3,
+      "r5_07_hits": 7,
+      "order1_hits": 0,
+      "false_alarms": 6,
+      "false_rejections": 0,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": false,
+        "PUB_P10": false,
+        "PUB_P11": false,
+        "PUB_P12": false
+      },
+      "p95_latency_s": null,
+      "config_sha256": "069824911126f1869d0b48c15eb44dbf1dc1f4d77fd0d116b644b020a4c5eec1",
+      "reranker_sha256": null,
+      "restore_diacritics": false,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "disabled": 36
+      }
+    },
+    "C1": {
+      "config_id": "C1",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 29,
+      "r1_05_hits": 21,
+      "r5_05_hits": 25,
+      "r1_07_hits": 11,
+      "r5_07_hits": 14,
+      "order1_hits": 5,
+      "false_alarms": 2,
+      "false_rejections": 1,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": true,
+        "PUB_P10": true,
+        "PUB_P11": true,
+        "PUB_P12": true
+      },
+      "p95_latency_s": null,
+      "config_sha256": "2a6f99272d6390f3b209f700215bb1813fd81ccab7d41b8653b1aa6b0ad10d41",
+      "reranker_sha256": null,
+      "restore_diacritics": true,
+      "group_visual_shots": false,
+      "diacritics_status": {
+        "skipped": 36
+      }
+    },
+    "C2": {
+      "config_id": "C2",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 29,
+      "r1_05_hits": 25,
+      "r5_05_hits": 26,
+      "r1_07_hits": 18,
+      "r5_07_hits": 20,
+      "order1_hits": 4,
+      "false_alarms": 2,
+      "false_rejections": 1,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": true,
+        "PUB_P10": true,
+        "PUB_P11": false,
+        "PUB_P12": true
+      },
+      "p95_latency_s": null,
+      "config_sha256": "3cc1701cbedbd06dfe99d0bfbbe9301ef884793b224073dff01eb1abd472c47a",
+      "reranker_sha256": null,
+      "restore_diacritics": true,
+      "group_visual_shots": true,
+      "diacritics_status": {
+        "skipped": 36
+      }
+    },
+    "D1": {
+      "config_id": "D1",
+      "split": "ext",
+      "total_queries": 36,
+      "positive_queries": 30,
+      "negative_queries": 6,
+      "order_queries": 6,
+      "vr5_hits": 29,
+      "r1_05_hits": 25,
+      "r5_05_hits": 26,
+      "r1_07_hits": 18,
+      "r5_07_hits": 20,
+      "order1_hits": 4,
+      "false_alarms": 0,
+      "false_rejections": 1,
+      "pair_results": {
+        "PUB_P07": null,
+        "PUB_P08": null,
+        "PUB_P09": true,
+        "PUB_P10": true,
+        "PUB_P11": false,
+        "PUB_P12": true
+      },
+      "p95_latency_s": 0.1304795000469312,
+      "config_sha256": "4c0a39ae2dfc7416fc9cdc1b324b186bf32ec25cfdbff0f4952495410e7cbb3e",
+      "reranker_sha256": "743ee7dc94b8ae9a01f840cd3fd1901952480b28b2bcc99aabeda2c493c1cf43",
+      "restore_diacritics": true,
+      "group_visual_shots": true,
+      "diacritics_status": {
+        "skipped": 36
+      }
+    }
+  },
+  "git_lf_sha256": {
+    "index/ext-vn-24/manifest.json": "6f12ddaeb97d3e73e6a3240de245b8d0c681d5cd10952d5f1d3c6587b0cf10a1",
+    "configs/reranker_d1.json": "1c1ab9471e1eb43d5436d8aa6c5fb0cc07d4e1498c9b29ff0fe439d4c4d085ad"
+  }
+}

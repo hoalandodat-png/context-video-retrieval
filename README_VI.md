@@ -4,7 +4,18 @@ Hệ thống truy xuất khoảnh khắc video tiếng Việt chạy cục bộ 
 
 Người dùng nhập câu mô tả tự nhiên bằng tiếng Việt (có dấu hoặc không dấu, tả hành động trực quan, diễn đạt lại lời thoại, nêu mã hiệu/chữ trên màn hình, hoặc chuỗi sự kiện có thứ tự như `"A rồi B"`, `"Trước khi B, thì A"`). Hệ thống trả về danh sách đoạn `[start_ms, end_ms)` khớp ngữ cảnh hoặc chủ động từ chối (`no_match`) khi thứ tự sự kiện bị đảo ngược hay mã số trong câu không xuất hiện.
 
-## Phạm vi và dữ liệu đánh giá hiện tại
+## Ext-VN-24 · 24 video, 72 truy vấn
+
+Chỉ mục mặc định của kho công khai có 2.541 khung hình, 338 đoạn lời nói và 2.360 bản ghi OCR. Web cho phép chấm toàn bộ 72 câu hoặc chỉ [36 câu mới](labels/ext_vn24_unseen_eval.jsonl) của EXT13–EXT24. Cả hai chế độ tìm trên cùng 24 video.
+
+| D1 với trọng số Ext-VN-12 | Top 1 có dấu | Top 1 không dấu | Báo nhầm ở mỗi lượt |
+|---|---:|---:|---:|
+| 36 câu mới | 25/30 | 22/30 | 0/6 |
+| 72 câu gồm cả bộ cũ | 55/60 | 52/60 | 0/12 |
+
+Top 1 tính trên câu có đáp án với tIoU ≥ 0,5. Nhãn mới có hỗ trợ từ ASR, OCR và khung hình, chưa được gán lại độc lập. [Báo cáo, phân tích lỗi và lệnh chạy lại](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md) · [Kết quả 10 cấu hình](benchmarks/ext_vn24/) · [Nguồn video](docs/Nguon-video-Ext-VN-24.md).
+
+## Mốc đối chiếu Ext-VN-12 và tập tự quay
 
 - **Kho công khai `Ext-VN-12`:** 12 video tiếng Việt giấy phép mở (`CC BY 3.0`, `CC BY 4.0`, `Public Domain`) từ Wikimedia Commons, tổng thời lượng `1.287 giây` (~21,5 phút) thuộc 7 nhóm chủ đề, gồm cả khung hình `16:9` lẫn `4:3`, đi kèm 36 câu đánh giá ([`labels/ext_vn12_eval.jsonl`](labels/ext_vn12_eval.jsonl): 30 câu có đáp án và 6 câu bẫy đối kháng).
 - **Lần đo chưa chỉnh sửa so với huấn luyện kiểm định chéo `LOVO-CV`:** Ở lần chạy đầu giữ nguyên mã nguồn từ 4 video đầu sang 8 video mới (`EXT05–EXT12`), `D1` đạt `R@1@0.5 = 24/30`, `R@5@0.5 = 27/30`, báo nhầm `1/6`, từ chối nhầm `1/30`. Sau khi phân tích lỗi, bổ sung cơ chế ghép mệnh đề phụ đề liên tiếp, chuẩn hóa số đếm ghép tiếng Việt (`>= 10`) và huấn luyện bộ xếp hạng tuyến tính theo cặp có phạt L2 (`sir.reranker`, `scripts/train_reranker.py`), hệ thống đạt **`48/48` (`100%`) Out-of-Fold `R@1@0.5`** trên 12-fold Leave-One-Video-Out và **`30/30` (`100%`)** toàn trình trên `Ext-VN-12`.
@@ -25,7 +36,7 @@ Người dùng nhập câu mô tả tự nhiên bằng tiếng Việt (có dấu
    - Hợp nhất hạng RRF trên lưới cửa sổ `8s/4s` giữa 4 nhánh (`image`, `ASR`, `OCR` kèm vùng đệm lân cận `±4s`, và `ASR_SEM`) với trọng số điều chỉnh theo dấu hiệu câu hỏi.
    - Giải chuỗi `k >= 2` sự kiện theo thứ tự bằng quy hoạch động hàng đợi đơn điệu `O(k·T)` (giới hạn khoảng cách `30s`), tinh chỉnh biên 1 giây kẹp theo vết cắt cảnh `PySceneDetect`, ghép các cảnh liên tiếp có chung dòng chữ (`SCENE_OCR`) và xét cổng từ chối hai tầng (`D1`).
 3. **Tách kho video ra Google Drive (`sir.drive_media`):**
-   - Các tệp `.mp4` và gói ảnh thu nhỏ được đặt trên Google Drive, khai báo ID kèm mã băm `SHA-256` trong [`configs/drive_media.json`](configs/drive_media.json). Khi chạy, hệ thống tự tải về bộ đệm bên ngoài thư mục mã nguồn (`%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
+   - Các tệp đã đăng ký trên Google Drive có ID và mã băm `SHA-256` trong [`configs/drive_media.json`](configs/drive_media.json). Khi chạy, hệ thống tự tải về bộ đệm bên ngoài thư mục mã nguồn (`%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
 
 ![Phát video qua HTTP 206 từ bộ đệm Google Drive và bảng điểm thành phần RRF](assets/workbench_drive_stream.png)
 
@@ -53,16 +64,18 @@ Người dùng nhập câu mô tả tự nhiên bằng tiếng Việt (có dấu
 ## Chạy nhanh trên Windows PowerShell
 
 ```powershell
-# 1. Kiểm tra môi trường và chạy 42 bài kiểm thử tự động
+# 1. Kiểm tra môi trường và chạy các bài kiểm thử tự động
 .\.venv\Scripts\python.exe -m sir.diagnostics --env
 .\.venv\Scripts\pytest.exe -v
 
 # 2. Kiểm tra trạng thái bộ đệm video Google Drive bên ngoài dự án (%LOCALAPPDATA%)
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status
 
-# 3. Mở máy chủ tìm kiếm trên http://127.0.0.1:8000 (mặc định gắn index/ext-vn-12)
+# 3. Mở máy chủ tìm kiếm trên http://127.0.0.1:8000 (mặc định dùng ext-vn-24 nếu chưa có chỉ mục Dev hoặc Test)
 .\.venv\Scripts\python.exe -m uvicorn sir.api:app --host 127.0.0.1 --port 8000
 ```
+
+Nếu máy chưa có video và không truy cập được Drive, có thể dựng bộ đệm từ [nguồn Wikimedia Commons](docs/Nguon-video-Ext-VN-24.md) bằng `.\.venv\Scripts\python.exe scripts\build_public_vn_corpus.py --subset 24 --extract-thumbs` với FFmpeg và FFprobe. Lệnh này cập nhật CSV theo tệp trên máy.
 
 Hướng dẫn đầy đủ từng bước (tải trước video ngoại tuyến, chạy lại phép đo dòng lệnh, gán nhãn và lập chỉ mục kho mới) nằm tại [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md).
 

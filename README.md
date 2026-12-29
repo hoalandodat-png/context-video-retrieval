@@ -4,7 +4,18 @@ Local video moment retrieval for Vietnamese archives across visual frames, speec
 
 Given a Vietnamese query—typed with or without diacritics, describing visual actions, paraphrased speech, on-screen text/codes, or ordered multi-event sequences (`"A rồi B"`, `"Trước khi B, thì A"`)—the system returns `[start_ms, end_ms)` segments across a video collection, or abstains when an event sequence is reversed or a required number/code is absent.
 
-## Scope and Current Evaluation
+## Ext-VN-24 · 24 videos, 72 queries
+
+The default public index includes 2,541 frames, 338 speech segments and 2,360 OCR records. The web benchmark can score all 72 queries or just [the 36 new queries](labels/ext_vn24_unseen_eval.jsonl) about EXT13–EXT24. Both runs search all 24 videos.
+
+| D1 with frozen Ext-VN-12 weights | Accented R@1 | Unaccented R@1 | False alarms per run |
+|---|---:|---:|---:|
+| New 36 | 25/30 | 22/30 | 0/6 |
+| All 72, including development queries | 55/60 | 52/60 | 0/12 |
+
+R@1 uses tIoU ≥ 0.5 over positive queries. New annotations used 1 fps frames and ASR/OCR output and await independent review. See the [evaluation and reproduction guide](docs/Bao-cao-Thu-nghiem-Ext-VN-24.md), [ten-configuration results](benchmarks/ext_vn24/) and [source credits](docs/Nguon-video-Ext-VN-24.md).
+
+## Historical Ext-VN-12 baseline and thesis protocol
 
 - **Evaluated public benchmark (`Ext-VN-12`):** 12 open-licensed (`CC BY 3.0`, `CC BY 4.0`, `Public Domain`) Vietnamese HD videos from Wikimedia Commons (`1,287s` / 21.5 min across 7 topics, mixed `16:9` and `4:3` aspect ratios) with 36 annotated queries ([`labels/ext_vn12_eval.jsonl`](labels/ext_vn12_eval.jsonl): 30 positive across `OCR`, `Speech`, `Image`, `Order` and 6 adversarial negatives).
 - **Zero-shot pass vs. Leave-One-Video-Out (`LOVO-CV`) refinement:** On the initial untouched pass over the 8 new videos (`EXT05–EXT12`, 24 queries in [`labels/ext_vn12_unseen_eval.jsonl`](labels/ext_vn12_unseen_eval.jsonl)), `D1` scored `R@1@0.5 = 24/30` (`14/20` unseen), `R@5@0.5 = 27/30`, `FA = 1/6`, `FR = 1/30`. Error analysis surfaced multi-card broadcast subtitle splitting, spoken Vietnamese compound numbers, and cross-shot speech vote bleeding; addressing those mechanisms and training an L2-regularized pairwise linear reranker (`sir.reranker`, [`configs/reranker_d1.json`](configs/reranker_d1.json)) reaches `48/48` (`100%`) out-of-fold `R@1@0.5` (`41/48` at `tIoU>=0.7`) across 12 held-out video folds and `30/30` (`100%`) end-to-end on `Ext-VN-12`.
@@ -31,13 +42,13 @@ Given a Vietnamese query—typed with or without diacritics, describing visual a
 
 ### External Google Drive media cache (`sir.drive_media`)
 
-To keep `.mp4` videos and frame thumbnails out of Git (`data/` is ~1.2 MB of CSV manifests), media files are hosted in a Google Drive folder and mapped by file ID and SHA-256 in [`configs/drive_media.json`](configs/drive_media.json). On playback or `scripts/sync_drive_media.py --prefetch`, files download outside the repository tree to `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache` (overridable via `SIR_MEDIA_CACHE_DIR`) and stream through FastAPI with `HTTP 206 Partial Content`.
+To keep `.mp4` videos and frame thumbnails out of Git, registered media files are mapped by file ID and SHA-256 in [`configs/drive_media.json`](configs/drive_media.json). On playback or `scripts/sync_drive_media.py --prefetch`, files download outside the repository tree to `%LOCALAPPDATA%\SceneIntelligenceRetrieval\media_cache` (overridable via `SIR_MEDIA_CACHE_DIR`) and stream through FastAPI with `HTTP 206 Partial Content`.
 
 ![HTTP 206 video playback from external Drive cache and per-channel RRF breakdown](assets/workbench_drive_stream.png)
 
 ## Results on `Ext-VN-12`
 
-Measured on Windows 11, CPython 3.12.14, NVIDIA GeForce RTX 2070 (8 GB VRAM). Latency (`p95`) is computed over 108 shuffled timed runs (3 passes x 36 queries) after 5 warmup queries, measuring query encoding + local index search after model load. Full per-config tables and JSONL predictions are in [`benchmarks/ext_vn12/`](benchmarks/ext_vn12/) and [`docs/Bao-cao-Thu-nghiem-Ext-VN-12.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-12.md).
+Measured on Windows 11, CPython 3.12.14, NVIDIA GeForce RTX 2070 (8 GB VRAM). Latency (`p95`) is computed over 108 shuffled timed runs (3 passes x 36 queries) after 5 warmup queries, measuring query encoding + local index search after model load. Per-config summaries are in [`benchmarks/ext_vn12/`](benchmarks/ext_vn12/) and [`docs/Bao-cao-Thu-nghiem-Ext-VN-12.md`](docs/Bao-cao-Thu-nghiem-Ext-VN-12.md).
 
 | Config | Description | VR@5 | R@5 (tIoU≥0.5) | R@1 (tIoU≥0.5) | R@1 (tIoU≥0.7) | Order@1 | False Alarm | False Rej. | p95 |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -72,20 +83,24 @@ uv venv --python 3.12 .venv
 # Optional: download offline Clavi vi-VN weights (~22 MB) for unaccented queries
 .\.venv\Scripts\python.exe -m sir.diacritics --download
 
-# Check environment and run the 42 CPU-deterministic tests
+# Check environment and run the CPU tests
 .\.venv\Scripts\python.exe -m sir.diagnostics --env
 .\.venv\Scripts\pytest.exe -v
 ```
 
-### Run the web interface on `Ext-VN-12`
+### Run the web interface on `Ext-VN-24`
 
-Pre-built indexes (`index/ext-vn-12` and `index/public-vn-v1`) are committed in `index/`. Video files and thumbnails are cached outside the workspace from Google Drive ([`configs/drive_media.json`](configs/drive_media.json)):
+The repository ships three public indexes. The web app selects `ext-vn-24` when no explicit index or local Dev/Test index takes precedence. The original 12-video index remains available from the selector. Playback uses an external cache. The Drive manifest lists registered files and [the source table](docs/Nguon-video-Ext-VN-24.md) lists the source and license for each video.
 
 ```powershell
-# Check external cache status (add --prefetch to download all 12 MP4s + thumbnails upfront)
+# Check Drive registrations and local cache status
 .\.venv\Scripts\python.exe scripts\sync_drive_media.py --status
 
-# Start FastAPI server at http://127.0.0.1:8000 (auto-mounts index/ext-vn-12)
+# Optional fallback if Drive is unavailable. Uncomment to rebuild playback files
+# and thumbnails with FFmpeg from Commons. This refreshes the CSV manifests.
+# .\.venv\Scripts\python.exe scripts\build_public_vn_corpus.py --subset 24 --extract-thumbs
+
+# Start FastAPI at http://127.0.0.1:8000
 .\.venv\Scripts\python.exe -m uvicorn sir.api:app --host 127.0.0.1 --port 8000
 ```
 
@@ -95,7 +110,7 @@ For an offline synthetic smoke test requiring neither GPU weights nor network ac
 .\.venv\Scripts\python.exe scripts\run_demo.py
 ```
 
-### Reproduce CLI ablation runs
+### Reproduce the historical Ext-VN-12 runs
 
 Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency measurements are uncontested:
 
@@ -105,7 +120,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency m
   --out-dir runs\ext_vn12_repeat
 
 # Re-train and run 12-fold Leave-One-Video-Out cross-validation for the D1 pairwise reranker
-.\.venv\Scripts\python.exe scripts\train_reranker.py
+.\.venv\Scripts\python.exe scripts\train_reranker.py --out-weights runs/retrained12.json --out-report runs/cv12.json
 
 # Evaluate the same queries stripped of Vietnamese diacritics
 .\.venv\Scripts\python.exe scripts\run_experiments.py --mode ext-ablation `
@@ -118,7 +133,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency m
 - `GET /health` — active index metadata, encoder IDs, config list (`A1..D1`), and external Drive cache counts.
 - `POST /api/search` — moment search with stage timings, channel RRF votes, filmstrip frames, and optional session parameter overrides.
 - `POST /api/ab-compare` — run two configs side-by-side on the same query and diff their top-1 spans.
-- `POST /api/quick-benchmark` — run `A1..D1` (`?full=true&no_diacritics=true`) on the active public index.
+- `POST /api/quick-benchmark` — run `A1..D1` (`?full=true&no_diacritics=true`) on the active public index. Add `&unseen=true` on `ext-vn-24` for PUB37–PUB72.
 - `GET /api/corpus` — inspect indexed `PySceneDetect` shots, `PhoWhisper` segments, and `VietOCR` lines per video.
 - `GET /api/similar/{frame_id}` — nearest-neighbor frame lookup over `mmap` vectors.
 - `POST /api/refine` — multi-turn query refinement with positive/negative frame Rocchio feedback.
@@ -129,7 +144,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency m
 ```text
 ├── .github/workflows/ci.yml   # Pytest on Ubuntu & Windows (Python 3.12)
 ├── assets/                    # UI screenshots
-├── benchmarks/ext_vn12/       # Saved A1..D1 evaluation summaries and SHA-256 hashes
+├── benchmarks/                # Ext-VN-12 and Ext-VN-24 summaries and SHA-256 hashes
 ├── configs/                   # Locked A1..D1 YAMLs, canary checks, Drive media manifest
 ├── data/                      # Video corpus CSV manifests
 ├── docs/                      # Vietnamese setup guide and experiment reports
@@ -138,7 +153,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency m
 ├── labels/                    # Evaluation queries (JSONL)
 ├── scripts/                   # Drive sync, isolated PP-OCRv5 worker, experiment runners
 ├── sir/                       # Core Python package, FastAPI server, and browser labeler
-└── tests/                     # Unit and integration tests (42 tests)
+└── tests/                     # Unit and integration tests
 ```
 
 ## License

@@ -104,6 +104,11 @@ def generate_sliding_windows(duration_ms: int, window_ms: int = 8000, stride_ms:
     return spans
 
 
+def indexable_asr_records(records: list[RawEvidenceRecord]) -> list[RawEvidenceRecord]:
+    """Keep the embedding rows and SQLite evidence IDs in the same order."""
+    return [e for e in records if e.kind == "ASR" and tokenize_with_bigrams(e.raw_text)[0]]
+
+
 def preprocess_ocr_records(
     records: list[RawEvidenceRecord],
     min_conf: float = 0.5,
@@ -237,7 +242,7 @@ def build_index_atomic(
     if leaked:
         raise IndexIntegrityError(f"Phát hiện trùng nhóm nguồn giữa Dev và Test: {leaked}")
 
-    asr_records = [e for e in evidences if e.kind == "ASR" and e.raw_text.strip()]
+    asr_records = indexable_asr_records(evidences)
     ocr_records = preprocess_ocr_records([e for e in evidences if e.kind == "OCR"])
     all_evidences = asr_records + ocr_records
 
@@ -382,12 +387,17 @@ def build_index_atomic(
 
             # Ghi bằng chứng ASR + OCR (không cắt vụn đoạn ASR tại biên cửa sổ; lưu số cửa sổ giao nhau để chuẩn hóa điểm)
             asr_evidence_ids: list[int] = []
+            ocr_count = 0
             for ev in all_evidences:
                 tok_nfc, tok_ascii = tokenize_with_bigrams(ev.raw_text)
                 if not tok_nfc:
                     continue
+                # An OCR sample at the last frame may extend past the end of the clip.
+                end_ms = min(ev.end_ms, vid_map[ev.vid].duration_ms)
+                if not 0 <= ev.start_ms < end_ms:
+                    raise IndexIntegrityError(f"Khoảng {ev.kind} không hợp lệ cho {ev.vid}: {ev.start_ms}–{end_ms}")
                 w_spans = win_by_vid[ev.vid]
-                cov = sum(1 for (ws, we) in w_spans if min(we, ev.end_ms) > max(ws, ev.start_ms))
+                cov = sum(1 for (ws, we) in w_spans if min(we, end_ms) > max(ws, ev.start_ms))
                 cov = max(1, cov)
                 bbox_str = json.dumps(ev.bbox) if ev.bbox is not None else None
                 cur = conn.execute(
@@ -399,7 +409,7 @@ def build_index_atomic(
                         ev.vid,
                         ev.kind,
                         ev.start_ms,
-                        ev.end_ms,
+                        end_ms,
                         ev.raw_text,
                         tok_nfc,
                         tok_ascii,
@@ -415,6 +425,8 @@ def build_index_atomic(
                 )
                 if ev.kind == "ASR":
                     asr_evidence_ids.append(ev_id)
+                else:
+                    ocr_count += 1
 
             conn.commit()
         finally:
@@ -449,7 +461,7 @@ def build_index_atomic(
                 "frames": len(frames),
                 "windows": total_windows,
                 "asr": len(asr_evidence_ids),
-                "ocr": len(ocr_records),
+                "ocr": ocr_count,
                 "shots": len(shots) if shots is not None else len(videos),
             },
             "file_hashes": file_hashes,

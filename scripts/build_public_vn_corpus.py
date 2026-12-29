@@ -1,11 +1,10 @@
-"""Tải bộ 12 video tiếng Việt thực tế có giấy phép mở (CC BY 3.0 / CC BY 4.0 / Public Domain)
-từ Wikimedia Commons (`EXT01–EXT12` — bộ `Ext-VN-12`), chuẩn hóa MP4 phát lại CFR (`-g 30 +faststart`)
-và xuất đồng thời:
-- `data/public_vn.csv` (4 video gốc `EXT01–EXT04` phục vụ đối chiếu hồi quy `index/public-vn-v1`),
-- `data/ext_vn12.csv`  (trọn bộ 12 video đa chủ đề `EXT01–EXT12` cho `index/ext-vn-12`).
-
-Toàn bộ kho dữ liệu lưu tách biệt tại `data/public_vn/`, không ảnh hưởng tới 30 mã `V01–V30`
-trong sổ `Theo-doi-Scene-Intelligence-Retrieval.xlsx`.
+"""Tải bộ video tiếng Việt thực tế có giấy phép mở (CC0 / CC BY 3.0 / CC BY 4.0 / Public Domain)
+từ Wikimedia Commons (`EXT01–EXT24`), chuẩn hóa MP4 phát lại CFR (`-g 30 +faststart`) vào bộ đệm
+ngoài dự án (`SIR_MEDIA_CACHE_DIR` hoặc `%LOCALAPPDATA%\\SceneIntelligenceRetrieval\\media_cache`)
+và xuất danh mục CSV:
+- `data/public_vn.csv` (4 video `EXT01–EXT04` cho `index/public-vn-v1`),
+- `data/ext_vn12.csv`  (12 video `EXT01–EXT12` cho `index/ext-vn-12`),
+- `data/ext_vn24.csv`  (24 video `EXT01–EXT24` cho `index/ext-vn-24`).
 """
 
 from __future__ import annotations
@@ -20,7 +19,8 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sir.ingest import probe_media_info, resolve_ffmpeg_binary
+from sir.drive_media import get_external_media_cache_dir
+from sir.ingest import extract_frames_1fps_with_pts, probe_media_info, resolve_ffmpeg_binary
 from sir.storage import sha256_file
 
 
@@ -121,6 +121,102 @@ PUBLIC_VIETNAMESE_VIDEOS = [
         "source_group": "SG_EXT_CINEMA_01",
         "rights": "CC BY 3.0 - Wikimedia Commons (File:THAI HOA VA KAITY NGUYEN TAI XUAT TRONG PHIM TU CHIEN TREN KHONG.webm)",
     },
+    {
+        "vid": "EXT13",
+        "title": "Khoa học thiên văn: Ra xem nhật thực, cách xem không hư mắt",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Ra_Xem_Nh%E1%BA%ADt_th%E1%BB%B1c%2C_C%C3%A1ch_Xem_Kh%C3%B4ng_H%C6%B0_M%E1%BA%AFt.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_SCIENCE_01",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:Ra Xem Nhat thuc, Cach Xem Khong Hu Mat.webm)",
+    },
+    {
+        "vid": "EXT14",
+        "title": "Quốc phòng - Hàng hải: Thượng cờ hai tàu ngầm hố đen đại dương của Việt Nam",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Th%C6%B0%E1%BB%A3ng_c%E1%BB%9D_hai_t%C3%A0u_ng%E1%BA%A7m_%27h%E1%BB%91_%C4%91en_%C4%91%E1%BA%A1i_d%C6%B0%C6%A1ng%27_c%E1%BB%A7a_Vi%E1%BB%87t_Nam.ogv",
+        "ext": ".ogv",
+        "source_group": "SG_EXT_MARITIME_01",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:Thuong co hai tau ngam ho den dai duong cua Viet Nam.ogv)",
+    },
+    {
+        "vid": "EXT15",
+        "title": "Bảo tàng Di sản Người Việt gây quỹ mở rộng hoạt động (VOA)",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/3/3c/Vietnamese_Heritage_Museum_raises_funds_to_expand_operations.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_MUSEUM_01",
+        "rights": "Public Domain - Wikimedia Commons (File:Vietnamese Heritage Museum raises funds to expand operations.webm)",
+    },
+    {
+        "vid": "EXT16",
+        "title": "Kiến trúc văn hóa Huế: Làng An Bằng, Vinh An, Phú Vang, Thừa Thiên Huế",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/8d/Nh%E1%BB%AFng_ng%C3%B4i_m%E1%BB%99_ti%E1%BB%81n_t%E1%BB%B7_L%C3%80NG_AN_B%E1%BA%B0NG%2C_VINH_AN%2C_PH%C3%9A_VANG%2C_TH%E1%BB%AAA_THI%C3%8AN_HU%E1%BA%BE.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_HERITAGE_01",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:Nhung ngoi mo tien ty LANG AN BANG...webm)",
+    },
+    {
+        "vid": "EXT17",
+        "title": "Di sản đô thị: Bưu điện Trung tâm Sài Gòn ngày 14.08.2016",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/2d/14.08.2016_B%C6%B0u_%C4%90i%E1%BB%87n_S%C3%A0i_G%C3%B2n%2C_S%C3%A0i_G%C3%B2n%2C_Vi%E1%BB%87t_Nam.ogv",
+        "ext": ".ogv",
+        "source_group": "SG_EXT_SAIGON_01",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:14.08.2016 Buu Dien Sai Gon, Sai Gon, Viet Nam.ogv)",
+    },
+    {
+        "vid": "EXT18",
+        "title": "Khám phá Bưu điện cổ Sài Gòn (Old Post Office in Sai Gon)",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/c/c1/Old_Post_Office_in_Sai_Gon.ogv",
+        "ext": ".ogv",
+        "source_group": "SG_EXT_SAIGON_02",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:Old Post Office in Sai Gon.ogv)",
+    },
+    {
+        "vid": "EXT19",
+        "title": "Video quay dọc (9:16): Thăm Bưu điện Trung tâm Sài Gòn",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/c/c5/%28Saigon%29_Kho%E1%BA%A3nh_Kh%E1%BA%AFc_Saigon_L%E1%BA%A7n_%C4%90%E1%BA%A7u_Trong_Anh_-_Th%C4%83m_B%C6%B0u_%C4%90i%E1%BB%87n_Trung_T%C3%A2m.ogv",
+        "ext": ".ogv",
+        "source_group": "SG_EXT_PORTRAIT_01",
+        "rights": "CC BY 3.0 - Wikimedia Commons (File:(Saigon) Khoanh Khac Saigon Lan Dau Trong Anh.ogv)",
+    },
+    {
+        "vid": "EXT20",
+        "title": "Không gian buôn bán tại Chợ Hội An (HoiAn Market)",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/e1/HoiAn_Market.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_MARKET_01",
+        "rights": "CC0 1.0 Public Domain - Wikimedia Commons (File:HoiAn Market.webm)",
+    },
+    {
+        "vid": "EXT21",
+        "title": "Video lễ hội quay dọc (9:16): Rước kiệu xoay ở Mễ Trì, Nam Từ Liêm, Hà Nội",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Vietnamese_palanquin_turning_in_Me_Tri%2C_Nam_Tu_Liem%2C_Hanoi.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_FESTIVAL_01",
+        "rights": "CC BY 4.0 - Wikimedia Commons (File:Vietnamese palanquin turning in Me Tri, Nam Tu Liem, Hanoi.webm)",
+    },
+    {
+        "vid": "EXT22",
+        "title": "Điện ảnh lịch sử: Mưa Đỏ - Niềm vui nho nhỏ của Tiểu đội 1 ở Mặt trận Thành Cổ",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/c/ce/M%C6%AFA_%C4%90%E1%BB%8E_NI%E1%BB%80M_VUI_NHO_NH%E1%BB%8E_C%E1%BB%A6A_TI%E1%BB%82U_%C4%90%E1%BB%98I_1_%E1%BB%9E_M%E1%BA%B6T_TR%E1%BA%ACN_TH%C3%80NH_C%E1%BB%94.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_CINEMA_02",
+        "rights": "CC BY 4.0 - Wikimedia Commons (File:MUA DO NIEM VUI NHO NHO CUA TIEU DOI 1 O MAT TRAN THANH CO.webm)",
+    },
+    {
+        "vid": "EXT23",
+        "title": "Điện ảnh lịch sử: Mưa Đỏ Official Trailer - Khởi chiếu tại rạp 22.08.2025",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/M%C6%AFA_%C4%90%E1%BB%8E_OFFICIAL_TRAILER_Kh%E1%BB%9Fi_chi%E1%BA%BFu_t%E1%BA%A1i_r%E1%BA%A1p_22.08.2025.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_CINEMA_03",
+        "rights": "CC BY 4.0 - Galaxy Studio - Wikimedia Commons (File:MUA DO OFFICIAL TRAILER Khoi chieu tai rap 22.08.2025.webm)",
+    },
+    {
+        "vid": "EXT24",
+        "title": "Thời sự quốc tế: Cảnh sát và người biểu tình đụng độ ở thủ đô Washington (VOA)",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/51/C%E1%BA%A3nh_s%C3%A1t_v%C3%A0_ng%C6%B0%E1%BB%9Di_bi%E1%BB%83u_t%C3%ACnh_%C4%91%E1%BB%A5ng_%C4%91%E1%BB%99_%E1%BB%9F_th%E1%BB%A7_%C4%91%C3%B4_Washington._-VOAInaug.webm",
+        "ext": ".webm",
+        "source_group": "SG_EXT_WORLD_01",
+        "rights": "Public Domain - Wikimedia Commons (File:Canh sat va nguoi bieu tinh dung do o thu do Washington - VOAInaug.webm)",
+    },
 ]
 
 
@@ -134,16 +230,24 @@ def _write_manifest(csv_path: Path, rows: list[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def download_and_transcode(project_root: Path, max_duration_sec: int = 180, subset: int = 12) -> Path:
-    data_dir = project_root / "data" / "public_vn"
-    raw_dir = data_dir / "raw"
+def download_and_transcode(
+    project_root: Path,
+    max_duration_sec: int = 180,
+    subset: int = 24,
+    media_root: Path | None = None,
+    extract_thumbs: bool = False,
+) -> Path:
+    if subset not in (4, 12, 24) or max_duration_sec <= 0:
+        raise ValueError("Cần chọn 4, 12 hoặc 24 video và thời lượng dương.")
+    data_dir = media_root if media_root is not None else get_external_media_cache_dir()
+    raw_dir = data_dir / "raw_downloads"
     play_dir = data_dir / "playback"
     raw_dir.mkdir(parents=True, exist_ok=True)
     play_dir.mkdir(parents=True, exist_ok=True)
 
     ffmpeg_exe = resolve_ffmpeg_binary("ffmpeg")
     headers = {
-        "User-Agent": "SIRAcademicThesisBot/1.0 (https://github.com/google-research; contact: research-thesis@edu.vn) Python-urllib/3.12"
+        "User-Agent": "SIRAcademicThesisBot/1.0 (https://github.com/hoalandodat-png/scene-intelligence-retrieval) Python-urllib/3.12"
     }
     manifest_rows: list[dict[str, str]] = []
     selected = PUBLIC_VIETNAMESE_VIDEOS[:subset]
@@ -156,15 +260,20 @@ def download_and_transcode(project_root: Path, max_duration_sec: int = 180, subs
         if not play_file.is_file() or play_file.stat().st_size < 10_000:
             if not raw_file.is_file() or raw_file.stat().st_size < 10_000:
                 print(f"[Tải xuống] {vid} — {item['title']}...", flush=True)
+                partial = raw_file.with_suffix(raw_file.suffix + ".part")
                 for attempt in range(3):
                     try:
                         req = urllib.request.Request(item["url"], headers=headers)
-                        with urllib.request.urlopen(req, timeout=180) as resp, raw_file.open("wb") as f_out:
+                        with urllib.request.urlopen(req, timeout=240) as resp, partial.open("wb") as f_out:
+                            expected_size = resp.headers.get("Content-Length")
                             while True:
                                 chunk = resp.read(1024 * 512)
                                 if not chunk:
                                     break
                                 f_out.write(chunk)
+                        if expected_size and partial.stat().st_size != int(expected_size):
+                            raise OSError(f"Tệp tải chưa đủ dữ liệu cho {vid}")
+                        partial.replace(raw_file)
                         break
                     except Exception as exc:
                         if attempt == 2:
@@ -172,19 +281,23 @@ def download_and_transcode(project_root: Path, max_duration_sec: int = 180, subs
                         wait_s = 3.0 * (attempt + 1)
                         print(f"  [Thử lại sau {wait_s:.0f}s] {vid}: {exc}", flush=True)
                         time.sleep(wait_s)
-                time.sleep(1.2)
+                time.sleep(1.0)
                 print(f"  -> Đã lưu {raw_file.name} ({raw_file.stat().st_size / 1e6:.2f} MB)", flush=True)
 
             print(f"[Chuẩn hóa MP4 CFR -g 30 +faststart] {vid}.mp4...", flush=True)
+            output = play_file.with_suffix(".part.mp4")
             cmd = [
                 ffmpeg_exe,
                 "-y",
                 "-i",
                 str(raw_file),
+                "-loglevel", "error",
+                "-map", "0:v:0",
+                "-map", "0:a:0?",
                 "-t",
                 str(max_duration_sec),
                 "-vf",
-                "scale='min(1280,iw)':-2",
+                "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'",
                 "-r",
                 "30",
                 "-c:v",
@@ -207,11 +320,16 @@ def download_and_transcode(project_root: Path, max_duration_sec: int = 180, subs
                 "1",
                 "-b:a",
                 "128k",
-                str(play_file),
+                str(output),
             ]
-            subprocess.run(cmd, check=True, capture_output=True)
+            # Missing audio is allowed by the optional map. Never hide an encoder error by dropping audio.
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+            probe_media_info(output)
+            output.replace(play_file)
 
         info = probe_media_info(play_file)
+        if extract_thumbs:
+            extract_frames_1fps_with_pts(play_file, vid, data_dir / "thumbs")
         sha = sha256_file(play_file)
         print(
             f"  -> [OK] {vid}.mp4: {info.duration_ms/1000:.1f}s | {info.width}x{info.height} | audio={info.has_audio}",
@@ -231,25 +349,32 @@ def download_and_transcode(project_root: Path, max_duration_sec: int = 180, subs
 
     manifest_4 = project_root / "data" / "public_vn.csv"
     _write_manifest(manifest_4, manifest_rows[:4])
-    print(f"[OK] Đã cập nhật danh mục 4 video đối chiếu tại: {manifest_4}", flush=True)
 
-    if len(manifest_rows) > 4:
+    if len(manifest_rows) >= 12:
         manifest_12 = project_root / "data" / "ext_vn12.csv"
-        _write_manifest(manifest_12, manifest_rows)
-        print(f"[OK] Đã ghi danh mục {len(manifest_rows)} video Ext-VN-12 tại: {manifest_12}", flush=True)
-        return manifest_12
-    return manifest_4
+        _write_manifest(manifest_12, manifest_rows[:12])
+        print(f"[OK] Đã ghi danh mục 12 video tại: {manifest_12}", flush=True)
+
+    if len(manifest_rows) >= 24:
+        manifest_24 = project_root / "data" / "ext_vn24.csv"
+        _write_manifest(manifest_24, manifest_rows[:24])
+        print(f"[OK] Đã ghi danh mục 24 video tại: {manifest_24}", flush=True)
+        return manifest_24
+
+    return project_root / "data" / ("ext_vn12.csv" if len(manifest_rows) > 4 else "public_vn.csv")
 
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Tải & chuẩn hóa bộ 12 video tiếng Việt thực tế giấy phép mở (Ext-VN-12)")
+    parser = argparse.ArgumentParser(description="Tải & chuẩn hóa bộ 24 video tiếng Việt giấy phép mở (Ext-VN-24)")
     parser.add_argument("--max-duration-sec", type=int, default=180)
-    parser.add_argument("--subset", type=int, default=12, choices=[4, 12])
+    parser.add_argument("--subset", type=int, default=24, choices=[4, 12, 24])
+    parser.add_argument("--extract-thumbs", action="store_true", help="Tạo ảnh 1 fps cho giao diện web")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
-    download_and_transcode(root, max_duration_sec=args.max_duration_sec, subset=args.subset)
+    download_and_transcode(root, max_duration_sec=args.max_duration_sec, subset=args.subset,
+                           extract_thumbs=args.extract_thumbs)
 
 
 if __name__ == "__main__":

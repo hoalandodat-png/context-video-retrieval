@@ -110,6 +110,8 @@ def _run_ablation_suite(
                 cfg = cfg.model_copy(update={"group_visual_shots": False})
             if cfg.config_id != cfg_id:
                 raise ValueError(f"Mã cấu hình {cfg.config_id} không khớp {yml.name}")
+            if external and cfg.use_learned_reranker and not Path(cfg.reranker_path).is_file():
+                raise FileNotFoundError(cfg.reranker_path)
 
             def retrieve(query: str):
                 return search_index(store, query, cfg, image_encoder=img_enc, text_encoder=txt_enc, k=5)
@@ -136,6 +138,7 @@ def _run_ablation_suite(
             if external:
                 reports[cfg_id] = {
                     **asdict(agg), "config_sha256": sha256_file(yml),
+                    "reranker_sha256": sha256_file(Path(cfg.reranker_path)) if cfg.use_learned_reranker else None,
                     "restore_diacritics": cfg.restore_diacritics,
                     "group_visual_shots": cfg.group_visual_shots,
                     "diacritics_status": dict(restoration_counts),
@@ -180,7 +183,7 @@ def _run_ablation_suite(
                     f: sha256_file(Path(__file__).resolve().parents[1] / f)
                     for f in ("sir/search.py", "sir/vietnamese.py", "sir/evaluate.py", "sir/contracts.py",
                               "sir/encoders.py", "sir/diacritics.py", "sir/storage.py", "sir/visual_scenes.py",
-                              "scripts/run_experiments.py")
+                              "sir/reranker.py", "scripts/run_experiments.py")
                 },
                 "configs": reports,
             }

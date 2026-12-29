@@ -97,6 +97,7 @@ def test_workbench_endpoints_ab_compare_overrides_corpus_and_benchmark(tmp_path:
 
     # 4. /api/quick-benchmark chạy đối sánh 7 cấu hình A1..D1 trên sample_v01.jsonl
     r_bm = client.post("/api/quick-benchmark")
+    assert client.post("/api/quick-benchmark?unseen=true").status_code == 422
     assert r_bm.status_code == 200
     assert len(r_bm.json()["rows"]) == 7
 
