@@ -1,0 +1,57 @@
+{
+  "feature_names": [
+    "vote_image",
+    "vote_asr",
+    "vote_ocr",
+    "vote_asr_sem",
+    "vote_plateau",
+    "vote_scene_ocr",
+    "speech_corrob",
+    "lex_coverage_aux",
+    "visual_margin_aux",
+    "multi_channel_aux"
+  ],
+  "prior_weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "weights": [
+    0.959133,
+    1.024769,
+    1.010983,
+    1.010075,
+    1.004739,
+    0.990302,
+    1.00606,
+    0.011146,
+    0.000201,
+    0.007645
+  ],
+  "metadata": {
+    "training_corpus": "ext-vn-12",
+    "l2_reg": 1.5,
+    "steps": 400,
+    "fit_stats": {
+      "num_pairs": 1664,
+      "initial_loss": 0.212616,
+      "final_loss": 0.210639,
+      "initial_pair_acc": 0.9339,
+      "final_pair_acc": 0.9375
+    },
+    "lovo_cv_out_of_fold": {
+      "evaluated_single_event_instances": 48,
+      "prior_r1_05": 48,
+      "oof_r1_05": 48,
+      "prior_r1_07": 41,
+      "oof_r1_07": 41
+    }
+  }
+}

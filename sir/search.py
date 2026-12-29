@@ -39,6 +39,7 @@ from sir.contracts import (
 )
 from sir.diacritics import restore_clauses
 from sir.encoders import QueryEncoderProtocol, TextSemanticEncoderProtocol, l2_normalize_rows
+from sir.reranker import build_candidate_feature_vector, get_cached_reranker
 from sir.storage import IndexStore, WindowSpec
 from sir.visual_scenes import CaptionSpans, VisualScene, visual_scenes
 from sir.vietnamese import (
@@ -115,9 +116,11 @@ class WindowCandidate:
     best_lexical_cov: float = 0.0
     # Chỉ ghim mốc khi chính cụm chữ/lời nằm trong cửa sổ, không dùng bằng chứng ở vành đai.
     text_anchor: EvidenceItem | None = None
+    multi_card_ocr: bool = False
     scene: VisualScene | None = None
     anchor_strength: float = 0.0
     semantic_salience: float = 0.0
+    speech_corrob: float = 0.0
     evidences: list[EvidenceItem] = field(default_factory=list)
     votes: list[ChannelVote] = field(default_factory=list)
 
@@ -135,6 +138,7 @@ class _RawHitCandidate:
     passes_channel_floor: bool
     evidences: list[EvidenceItem]
     votes: list[ChannelVote] = field(default_factory=list)
+    features: np.ndarray | None = None
 
 
 def _cand_passes_channel_floor(cand: WindowCandidate, cfg: ExperimentConfig) -> bool:
@@ -156,6 +160,7 @@ class _LexicalMatch:
     tokens: set[str]
     lines: list[str]
     bbox: list[float] | None
+    is_chain: bool = False
 
 
 def _lexical_matches(rows: list[sqlite3.Row], combine_boxes: bool) -> list[_LexicalMatch]:
@@ -179,6 +184,100 @@ def _lexical_matches(rows: list[sqlite3.Row], combine_boxes: bool) -> list[_Lexi
         if row["raw_text"] not in match.lines:
             match.lines.append(row["raw_text"])
     return list(matches.values())
+
+
+def _chain_complementary_matches(
+    base_matches: list[_LexicalMatch],
+    *,
+    content_set: set[str],
+    bigrams: set[str],
+    query_terms: set[str],
+    req_nums: set[str],
+    max_gap_ms: int,
+    max_span_ms: int,
+) -> list[_LexicalMatch]:
+    """Ghép các thẻ phụ đề OCR hoặc mảnh VAD ngắn kế tiếp khi hai mảnh đều mang cặp từ riêng bổ sung nhau."""
+    by_vid: dict[str, list[_LexicalMatch]] = {}
+    for m in base_matches:
+        n_unigrams = sum(1 for tok in m.tokens if "_" not in tok)
+        if n_unigrams < 5:
+            continue
+        if len(content_set & m.tokens) >= 2 and (bigrams & m.tokens):
+            by_vid.setdefault(m.vid, []).append(m)
+
+    chained: list[_LexicalMatch] = []
+    for vid, items in by_vid.items():
+        if len(items) < 2:
+            continue
+        items.sort(key=lambda x: (x.start_ms, x.end_ms))
+        seen_spans: set[tuple[int, int]] = set()
+        for i, head in enumerate(items):
+            head_q = query_terms & head.tokens
+            if i > 0 and head_q == (query_terms & items[i - 1].tokens) and head.start_ms <= items[i - 1].end_ms + 500:
+                continue
+            head_nums = req_nums & set(extract_number_or_code_tokens(" ".join(head.lines)))
+            cur_s, cur_e = head.start_ms, head.end_ms
+            last_card_q = query_terms & head.tokens
+            last_card_score = head.score
+            prior_score_sum = 0.0
+            cur_tokens = set(head.tokens)
+            cur_lines = list(head.lines)
+            cur_nums = set(head_nums)
+            n_distinct_cards = 1
+            for nxt in items[i + 1 :]:
+                if nxt.start_ms < cur_s:
+                    continue
+                if nxt.start_ms - cur_e > max_gap_ms:
+                    break
+                cand_end = max(cur_e, nxt.end_ms)
+                if cand_end - cur_s > max_span_ms:
+                    continue
+                nxt_q = query_terms & nxt.tokens
+                # Khung tiếp diễn của cùng thẻ phụ đề vừa ghép: kéo dài biên thời gian và lấy điểm khung cao nhất
+                if nxt_q == last_card_q and nxt.start_ms <= cur_e + 500:
+                    cur_e = cand_end
+                    last_card_score = max(last_card_score, nxt.score)
+                    cur_tokens.update(nxt.tokens)
+                    continue
+                if len(req_nums) >= 2:
+                    nxt_nums = req_nums & set(extract_number_or_code_tokens(" ".join(nxt.lines)))
+                    if cur_nums and nxt_nums and cur_nums != nxt_nums and len(cur_nums) < len(req_nums) and len(nxt_nums) < len(req_nums):
+                        continue
+                cur_q = query_terms & cur_tokens
+                new_q = nxt_q - cur_q
+                prior_unique_q = cur_q - nxt_q
+                if len(new_q & content_set) < 2 or not (new_q & bigrams):
+                    continue
+                if len(prior_unique_q & content_set) < 2 or not (prior_unique_q & bigrams):
+                    continue
+                added_ratio = len(new_q) / max(1, len(nxt_q))
+                prior_score_sum += last_card_score
+                last_card_q = nxt_q
+                last_card_score = nxt.score * added_ratio
+                cur_e = cand_end
+                cur_tokens.update(nxt.tokens)
+                if len(req_nums) >= 2:
+                    cur_nums.update(req_nums & set(extract_number_or_code_tokens(" ".join(nxt.lines))))
+                for ln in nxt.lines:
+                    if ln not in cur_lines:
+                        cur_lines.append(ln)
+                n_distinct_cards += 1
+            total_score = prior_score_sum + last_card_score
+            if n_distinct_cards >= 2 and (cur_s, cur_e) not in seen_spans:
+                seen_spans.add((cur_s, cur_e))
+                chained.append(
+                    _LexicalMatch(
+                        vid=vid,
+                        start_ms=cur_s,
+                        end_ms=cur_e,
+                        score=total_score,
+                        tokens=cur_tokens,
+                        lines=cur_lines,
+                        bbox=None,
+                        is_chain=True,
+                    )
+                )
+    return base_matches + chained
 
 
 def _build_filmstrip(
@@ -403,7 +502,18 @@ def _score_clause_windows(
 
                 win_best: dict[int, tuple[float, _LexicalMatch, bool, float, float]] = {}
                 adaptive = cfg.adaptive_query_weights
-                for match in _lexical_matches(rows, combine_boxes=adaptive and kind == "OCR"):
+                lex_list = _lexical_matches(rows, combine_boxes=adaptive and kind == "OCR")
+                if adaptive and len(content_set) >= 6:
+                    lex_list = _chain_complementary_matches(
+                        lex_list,
+                        content_set=content_set,
+                        bigrams=bigrams,
+                        query_terms=query_terms,
+                        req_nums=set(extract_number_or_code_tokens(clause)),
+                        max_gap_ms=4500 if kind == "OCR" else 1200,
+                        max_span_ms=14500 if kind == "OCR" else cfg.window_ms,
+                    )
+                for match in lex_list:
                     vid = match.vid
                     if restrict_vids and vid not in restrict_vids:
                         continue
@@ -462,12 +572,16 @@ def _score_clause_windows(
                         midpoint = (ev_s + ev_e) // 2
                         if cand.best_image_cos < 0:
                             cand.anchor_ms = max(w.start_ms, min(w.end_ms - 1, midpoint))
+                        anchor_in_win = (w.start_ms <= midpoint < w.end_ms) or (
+                            match.is_chain and support >= 0.5
+                        )
                         if (
                             adaptive and lex_cov >= 0.5 and len(content_set & match.tokens) >= 3
-                            and bigrams & match.tokens and w.start_ms <= midpoint < w.end_ms
+                            and bigrams & match.tokens and anchor_in_win
                             and weight > cand.anchor_strength
                         ):
                             cand.text_anchor = ev
+                            cand.multi_card_ocr = bool(kind == "OCR" and match.is_chain)
                             cand.anchor_strength = weight
                     cand.votes.append(
                         ChannelVote(
@@ -581,6 +695,7 @@ def _score_clause_windows(
         timings_acc[2] += (time.perf_counter() - t_sem0) * 1000.0
 
     # Một câu thoại nằm trong nhiều cửa sổ vẫn chỉ có một mốc thời gian thực.
+    # Khi cả từ vựng ASR và ngữ nghĩa ASR_SEM cùng xác nhận một mốc lời nói mạnh, cộng phiếu đồng thuận đa nhánh.
     for cand in candidates.values():
         anchor = cand.text_anchor
         if anchor is not None and anchor.end_ms is not None:
@@ -588,6 +703,15 @@ def _score_clause_windows(
             cand.anchor_frame_id = None  # _build_filmstrip sẽ lấy khung gần mốc chữ/lời
             cand.evidences.remove(anchor)
             cand.evidences.insert(0, anchor)
+            if (
+                cfg.adaptive_query_weights
+                and anchor.kind == "ASR"
+                and cand.semantic_salience >= 0.35
+                and cand.best_lexical_cov >= 0.50
+            ):
+                corrob = (0.45 * cand.best_lexical_cov) / (cfg.rrf_k + 1)
+                cand.speech_corrob = corrob
+                cand.rrf_score += corrob
 
     # Thưởng lân cận ±1 bước cửa sổ trong cùng video (ưu tiên vùng điểm ổn định hơn đỉnh đơn lẻ)
     if cfg.plateau_neighbor_boost > 0 and candidates:
@@ -683,6 +807,8 @@ def _refine_boundaries_c2(
     evidences: list[EvidenceItem],
     frame_cos_map: dict[int, float],
     cfg: ExperimentConfig,
+    *,
+    span_multi_card_ocr: bool = False,
 ) -> tuple[int, int]:
     """Bước C2: Quét khung 1 giây co/giãn biên sát ngưỡng cosine cục bộ & biên OCR/ASR,
     kèm kẹp cảnh `PySceneDetect` nhận biết phương thức (không cắt cụt câu thoại ASR vắt qua cảnh B-roll).
@@ -700,14 +826,18 @@ def _refine_boundaries_c2(
 
     shot_low = 0
     shot_high = dur
-    min_single_span_ms = 5500
+    min_single_span_ms = (
+        4800 if (len(anchors_ms) == 1 and core_ocr_evs and not span_multi_card_ocr) else 5500
+    )
     if cfg.clamp_shot_boundaries and shots and anchors_ms:
         first_a, last_a = min(anchors_ms), max(anchors_ms)
-        # Nếu câu đơn có bằng chứng lời nói vắt qua vết cắt cảnh B-roll (nhưng không có OCR ghim vào 1 cảnh),
-        # mở rộng phạm vi kẹp shot theo khoảng lời thoại để không cắt cụt câu nói xuống 2-3 giây
+        # Mở rộng phạm vi kẹp shot khi câu thoại hoặc chuỗi phụ đề nhiều thẻ vắt qua các cảnh B-roll
         if len(anchors_ms) == 1 and core_speech_evs and not core_ocr_evs:
             first_a = min(first_a, min(ev.at_ms for ev in core_speech_evs))
             last_a = max(last_a, max((ev.end_ms or ev.at_ms) - 1 for ev in core_speech_evs))
+        elif len(anchors_ms) == 1 and span_multi_card_ocr and core_ocr_evs:
+            first_a = min(first_a, min(ev.at_ms for ev in core_ocr_evs))
+            last_a = max(last_a, max((ev.end_ms or ev.at_ms) - 1 for ev in core_ocr_evs))
         idx_low = 0
         idx_high = len(shots) - 1
         for idx, (s_ms, e_ms) in enumerate(shots):
@@ -738,6 +868,9 @@ def _refine_boundaries_c2(
                     idx_low -= 1
                     shot_low = shots[idx_low][0]
 
+    if len(anchors_ms) == 1 and not core_text_evs and (shot_high - shot_low) > cfg.window_ms:
+        min_single_span_ms = cfg.window_ms
+
     # Nếu ảnh chi phối và cảnh ngắn vừa một cửa sổ, giữ cả cảnh dù lưới 4 giây cắt ngang.
     if (
         len(anchors_ms) == 1 and not core_text_evs and cfg.clamp_shot_boundaries
@@ -749,9 +882,16 @@ def _refine_boundaries_c2(
     new_s = max(shot_low, start_ms)
     new_e = min(shot_high, end_ms)
 
+    def _ev_lo(ev: EvidenceItem) -> int:
+        return max(0, ev.at_ms - 350) if ev.kind in ("ASR", "ASR_SEM", "ASR+SEM") else ev.at_ms
+
+    def _ev_hi(ev: EvidenceItem) -> int:
+        base_hi = ev.end_ms or (ev.at_ms + 1000)
+        return min(dur, base_hi + 450) if ev.kind in ("ASR", "ASR_SEM", "ASR+SEM") else base_hi
+
     if core_text_evs and len(anchors_ms) == 1:
-        ev_min = min(ev.at_ms for ev in core_text_evs)
-        ev_max = max(ev.end_ms or (ev.at_ms + 1000) for ev in core_text_evs)
+        ev_min = min(_ev_lo(ev) for ev in core_text_evs)
+        ev_max = max(_ev_hi(ev) for ev in core_text_evs)
         new_s = max(shot_low, min(new_s, ev_min))
         new_e = min(shot_high, max(new_e, ev_max))
 
@@ -773,10 +913,8 @@ def _refine_boundaries_c2(
                     cand_s = min(min(active_pts), min_req)
                     cand_e = max(max(active_pts) + 1000, max_req)
                     if core_text_evs:
-                        cand_s = min(cand_s, min(ev.at_ms for ev in core_text_evs))
-                        cand_e = max(
-                            cand_e, max(ev.end_ms or (ev.at_ms + 1000) for ev in core_text_evs)
-                        )
+                        cand_s = min(cand_s, min(_ev_lo(ev) for ev in core_text_evs))
+                        cand_e = max(cand_e, max(_ev_hi(ev) for ev in core_text_evs))
                     new_s = max(shot_low, cand_s)
                     new_e = min(shot_high, max(new_s + 1000, cand_e))
 
@@ -1116,8 +1254,12 @@ def search_index(
         raw_hits = []
         cmap0 = clause_maps[0]
         fmap0 = frame_maps[0]
+        img_med0 = float(statistics.median(fmap0.values())) if fmap0 else 0.0
+        reranker = get_cached_reranker(cfg.reranker_path) if cfg.use_learned_reranker else None
         for cand in cmap0.values():
             s_ms, e_ms = cand.win.start_ms, cand.win.end_ms
+            cand_score = cand.rrf_score
+            severed_channels: set[str] = set()
             if cand.scene is not None:
                 s_ms, e_ms = cand.scene.start_ms, cand.scene.end_ms
             elif cfg.enable_boundary_refine:
@@ -1130,8 +1272,15 @@ def search_index(
                     image_vote = sum(v.rrf_score for v in cand.votes if v.channel == "image")
                     if image_vote > cand.rrf_score / 2:
                         boundary_evidence = []
-                if anchor and anchor.kind == "ASR" and anchor.end_ms is not None:
-                    s_ms, e_ms = anchor.at_ms, anchor.end_ms
+                if anchor and anchor.end_ms is not None and (
+                    anchor.kind == "ASR" or (anchor.kind == "OCR" and cand.multi_card_ocr)
+                ):
+                    if anchor.kind == "ASR":
+                        dur_v = store.videos[cand.win.vid].duration_ms
+                        s_ms = max(0, anchor.at_ms - 300)
+                        e_ms = min(dur_v, anchor.end_ms + 350)
+                    else:
+                        s_ms, e_ms = anchor.at_ms, anchor.end_ms
                 s_ms, e_ms = _refine_boundaries_c2(
                     store,
                     cand.win.vid,
@@ -1141,13 +1290,55 @@ def search_index(
                     boundary_evidence,
                     fmap0,
                     cfg,
+                    span_multi_card_ocr=cand.multi_card_ocr,
                 )
+                # Nếu kẹp biên cảnh cắt rời đoạn khỏi bằng chứng lời/chữ gốc, hạ phiếu core đó về mức vùng đệm
+                if cfg.adaptive_query_weights and cfg.clamp_shot_boundaries:
+                    for vt in cand.votes:
+                        if vt.in_halo or vt.channel not in ("ASR", "OCR", "ASR_SEM"):
+                            continue
+                        still_overlaps = any(
+                            ev.kind == vt.channel
+                            and not ev.in_halo
+                            and ev.end_ms is not None
+                            and min(e_ms, ev.end_ms) > max(s_ms, ev.at_ms)
+                            for ev in cand.evidences
+                        )
+                        if not still_overlaps:
+                            cand_score -= vt.rrf_score * (1.0 - cfg.halo_weight)
+                            severed_channels.add(vt.channel)
+
+            v_by_ch = {"image": 0.0, "ASR": 0.0, "OCR": 0.0, "ASR_SEM": 0.0, "PLATEAU": 0.0, "SCENE_OCR": 0.0}
+            core_active: set[str] = set()
+            for vt in cand.votes:
+                val = vt.rrf_score
+                if vt.channel in severed_channels and not vt.in_halo:
+                    val *= cfg.halo_weight
+                elif not vt.in_halo and vt.channel in ("image", "ASR", "OCR", "ASR_SEM"):
+                    core_active.add(vt.channel)
+                if vt.channel in v_by_ch:
+                    v_by_ch[vt.channel] += val
+            feat_vec = build_candidate_feature_vector(
+                vote_image=v_by_ch["image"],
+                vote_asr=v_by_ch["ASR"],
+                vote_ocr=v_by_ch["OCR"],
+                vote_asr_sem=v_by_ch["ASR_SEM"],
+                vote_plateau=v_by_ch["PLATEAU"],
+                vote_scene_ocr=v_by_ch["SCENE_OCR"],
+                speech_corrob=cand.speech_corrob,
+                best_lexical_cov=cand.best_lexical_cov,
+                visual_margin=max(0.0, cand.best_image_cos - img_med0) if cand.best_image_cos > 0 else 0.0,
+                active_core_channels=len(core_active),
+            )
+            if reranker is not None:
+                cand_score = reranker.score(feat_vec)
+
             raw_hits.append(
                 _RawHitCandidate(
                     vid=cand.win.vid,
                     start_ms=s_ms,
                     end_ms=e_ms,
-                    score=cand.rrf_score,
+                    score=cand_score,
                     anchors_ms=[cand.anchor_ms],
                     anchor_frame_id=cand.anchor_frame_id,
                     best_image_cos=cand.best_image_cos,
@@ -1155,6 +1346,7 @@ def search_index(
                     passes_channel_floor=_cand_passes_channel_floor(cand, cfg),
                     evidences=cand.evidences,
                     votes=cand.votes,
+                    features=feat_vec,
                 )
             )
     fusion_dp_ms = (time.perf_counter() - t_dp0) * 1000.0

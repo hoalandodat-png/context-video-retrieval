@@ -57,6 +57,16 @@ LEADING_QUERY_STOPWORDS: frozenset[str] = frozenset(
         "người",
         "nguoi",
         "quay",
+        "màn",
+        "man",
+        "hình",
+        "hinh",
+        "dòng",
+        "dong",
+        "tiêu",
+        "tieu",
+        "phụ",
+        "phu",
     }
 )
 
@@ -98,6 +108,12 @@ SPEECH_CUE_WORDS: frozenset[str] = frozenset(
         "giọng",
         "kể",
         "báo",
+        "nhận_xét",
+        "chia_sẻ",
+        "phát_biểu",
+        "cho_biết",
+        "khuyên",
+        "tâm_sự",
     }
 )
 
@@ -177,10 +193,107 @@ def extract_content_syllables(query: str) -> list[str]:
     return content if content else syllables
 
 
+_VN_LEAD_DIGITS_NFC: dict[str, int] = {
+    "một": 1, "hai": 2, "ba": 3, "bốn": 4, "năm": 5,
+    "sáu": 6, "bảy": 7, "bẩy": 7, "tám": 8, "chín": 9,
+}
+_VN_LEAD_DIGITS_ASCII: dict[str, int] = {
+    "mot": 1, "hai": 2, "ba": 3, "bon": 4, "nam": 5,
+    "sau": 6, "bay": 7, "tam": 8, "chin": 9,
+}
+_VN_UNIT_DIGITS_NFC: dict[str, int] = {
+    **_VN_LEAD_DIGITS_NFC,
+    "mốt": 1, "tư": 4, "lăm": 5, "nhăm": 5,
+}
+_VN_UNIT_DIGITS_ASCII: dict[str, int] = {
+    **_VN_LEAD_DIGITS_ASCII,
+    "tu": 4, "lam": 5, "nham": 5,
+}
+_CALENDAR_PREFIXES: frozenset[str] = frozenset({"tháng", "thang", "mùng", "mung", "thứ", "thu"})
+
+
+def _extract_spoken_compound_numbers(text: str) -> set[str]:
+    """Chuẩn hóa cụm số đếm tiếng Việt ghép (>= 10, vd 'ba mươi tám' -> '38', 'sáu chục' -> '60')."""
+    plain = is_unaccented(text)
+    syls = extract_syllables(text)
+    lead_map = _VN_LEAD_DIGITS_ASCII if plain else _VN_LEAD_DIGITS_NFC
+    unit_map = _VN_UNIT_DIGITS_ASCII if plain else _VN_UNIT_DIGITS_NFC
+    out: set[str] = set()
+    n = len(syls)
+    i = 0
+
+    def _parse_sub100(pos: int) -> tuple[int, int]:
+        if pos >= n:
+            return 0, pos
+        w = syls[pos]
+        if not plain and w == "mười":
+            if pos + 1 < n and syls[pos + 1] in unit_map:
+                return 10 + unit_map[syls[pos + 1]], pos + 2
+            return 10, pos + 1
+        if plain and w == "muoi" and pos + 1 < n and syls[pos + 1] in unit_map:
+            return 10 + unit_map[syls[pos + 1]], pos + 2
+        if w in lead_map and lead_map[w] >= 2 and pos + 1 < n:
+            nxt = syls[pos + 1]
+            if nxt in ("mươi", "muoi") if plain else (nxt == "mươi"):
+                val = 10 * lead_map[w]
+                end_p = pos + 2
+                if end_p < n and syls[end_p] in unit_map:
+                    val += unit_map[syls[end_p]]
+                    end_p += 1
+                return val, end_p
+        if w in lead_map and pos + 1 < n:
+            nxt = syls[pos + 1]
+            if (not plain and nxt == "chục") or (plain and nxt == "chuc" and lead_map[w] >= 2):
+                return 10 * lead_map[w], pos + 2
+        return 0, pos
+
+    while i < n:
+        prev_w = syls[i - 1] if i > 0 else ""
+        # Hàng trăm: <1..9> trăm [linh/lẻ <1..9> | <sub100>]
+        if (
+            syls[i] in lead_map
+            and i + 1 < n
+            and (syls[i + 1] == "trăm" or (plain and syls[i + 1] == "tram" and i + 2 < n and syls[i + 2] in ("linh", "le", "phan")))
+        ):
+            val = 100 * lead_map[syls[i]]
+            j = i + 2
+            if j + 1 < n and syls[j] in ("linh", "lẻ", "le") and syls[j + 1] in unit_map:
+                val += unit_map[syls[j + 1]]
+                j += 2
+            else:
+                sub, j2 = _parse_sub100(j)
+                if j2 > j:
+                    val += sub
+                    j = j2
+                elif not plain and j < n and syls[j] in unit_map:
+                    val += unit_map[syls[j]]
+                    j += 1
+            out.add(str(val))
+            i = j
+            continue
+
+        sub, j = _parse_sub100(i)
+        if j > i:
+            # Bỏ 'tháng mười', 'mùng mười' (ngày/tháng lịch) khi đứng lẻ ở mức 10
+            if sub == 10 and (prev_w in _CALENDAR_PREFIXES or (j - i == 1)):
+                i = j
+                continue
+            if prev_w in _CALENDAR_PREFIXES and sub < 20:
+                i = j
+                continue
+            out.add(str(sub))
+            i = j
+            continue
+        i += 1
+    return out
+
+
 def extract_number_or_code_tokens(query: str) -> list[str]:
-    """Giữ nguyên thứ tự và số lần lặp trong mã có gạch nối, ví dụ 9-1-1 khác 1-9-1."""
+    """Giữ nguyên thứ tự và số lần lặp trong mã có gạch nối (9-1-1 khác 1-9-1) và chuẩn hóa số đếm ghép tiếng Việt."""
     norm = fold_vietnamese_ascii(query)
-    return sorted({m.group(0) for m in _NUMBER_CODE_RE.finditer(norm)})
+    tokens = {m.group(0) for m in _NUMBER_CODE_RE.finditer(norm)}
+    tokens.update(_extract_spoken_compound_numbers(query))
+    return sorted(tokens)
 
 
 def build_fts5_or_query(query: str) -> str:

@@ -24,3 +24,5 @@ min_lexical_coverage: 0.34
 min_image_cosine: 0.11
 min_rrf_score: 0.012
 min_peak_to_median_margin: 0.0025
+use_learned_reranker: true
+reranker_path: "configs/reranker_d1.json"

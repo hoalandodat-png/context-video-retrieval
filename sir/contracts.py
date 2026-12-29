@@ -118,6 +118,8 @@ class ExperimentConfig(BaseModel):
     min_image_cosine: float = Field(default=0.11, ge=-1.0, le=1.0)
     min_rrf_score: float = Field(default=0.012, ge=0.0)
     min_peak_to_median_margin: float = Field(default=0.0025, ge=0.0)
+    use_learned_reranker: bool = False
+    reranker_path: str = "configs/reranker_d1.json"
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "ExperimentConfig":
@@ -172,6 +174,7 @@ class SandboxOverrides(BaseModel):
     group_visual_shots: bool | None = None
     clamp_shot_boundaries: bool | None = None
     enable_rejection: bool | None = None
+    use_learned_reranker: bool | None = None
 
 
 class EvidenceItem(BaseModel):
