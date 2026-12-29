@@ -6,202 +6,250 @@
 <title>Context Video Retrieval</title>
 <style>
   :root {
-    --bg: #f3f7f8;
+    --bg: #faf7f7;
     --card: #ffffff;
-    --ink: #12272d;
-    --muted: #4f6970;
-    --teal: #0f766e;
-    --teal-dark: #0b2c35;
-    --warm: #c85a3b;
-    --line: #d4e2e4;
-    --indigo: #3b5bdb;
+    --ink: #18181b;
+    --muted: #4b5563;
+    --brand: #b91c1c;
+    --brand-hover: #991b1b;
+    --brand-dark: #7f1d1d;
+    --brand-soft: #fef2f2;
+    --brand-tint: #fee2e2;
+    --warm: #c2410c;
+    --line: #e5d8d8;
+    --input-border: #9ca3af;
+    --indigo: #1e3a5f;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    line-height: 1.45;
+    font-size: 16px; line-height: 1.5;
     background: var(--bg); color: var(--ink);
   }
-  input, select, button, textarea { font-family: inherit; accent-color: var(--teal); }
-  :is(input, select, button, summary):focus-visible {
-    outline: 2px solid var(--teal); outline-offset: 2px;
+  input, select, button, textarea { font-family: inherit; accent-color: var(--brand); }
+  :is(input, select, button, summary, a):focus-visible {
+    outline: 2px solid var(--brand); outline-offset: 2px;
   }
   header {
-    background: #991b1b; color: #fff; padding: 12px 22px;
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    background: linear-gradient(135deg, #7f1d1d 0%, #9f1239 52%, #b91c1c 100%);
+    color: #fff; padding: 15px 24px;
+    border-bottom: 2px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 3px 12px rgba(127, 29, 29, 0.22);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
   }
   header :is(select, button, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: 0.01em; }
-  .toolbar-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .toolbar-top label { font-size: 0.8rem; color: #fde2e2; font-weight: 600; }
-  .toolbar-top select {
-    height: 30px; padding: 0 9px; border-radius: 5px; border: 1px solid #dc5b5b;
-    background: #7f1d1d; color: #fff; font-weight: 600; font-size: 0.81rem;
+  header h1 {
+    margin: 0; font-size: 1.42rem; font-weight: 800; letter-spacing: 0.01em;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   }
+  .toolbar-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .toolbar-top label { font-size: 0.92rem; color: #ffe4e6; font-weight: 600; }
+  .toolbar-top select {
+    height: 36px; padding: 0 12px; border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    background: rgba(58, 10, 18, 0.56); color: #fff;
+    font-weight: 600; font-size: 0.92rem; cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .toolbar-top select:hover { background: rgba(58, 10, 18, 0.78); border-color: rgba(255, 255, 255, 0.6); }
+  .toolbar-top select option { background: #7f1d1d; color: #fff; }
   .lang-switch {
-    display: inline-flex; border: 1px solid #dc5b5b; border-radius: 999px;
-    overflow: hidden; background: #7f1d1d;
+    display: inline-flex; border: 1px solid rgba(255, 255, 255, 0.44); border-radius: 999px;
+    overflow: hidden; background: rgba(58, 10, 18, 0.52);
   }
   .lang-switch button {
-    background: transparent; color: #fecaca; border: none; border-radius: 0;
-    padding: 4px 9px; font-size: 0.76rem; font-weight: 700; line-height: 1.2;
+    background: transparent; color: #ffe4e6; border: none; border-radius: 0;
+    padding: 6px 12px; font-size: 0.88rem; font-weight: 700; line-height: 1.2;
   }
+  .lang-switch button:hover { background: rgba(255, 255, 255, 0.14); }
   .lang-switch button[aria-pressed="true"] {
-    background: #dc2626; color: #fff;
+    background: #ffffff; color: #991b1b;
   }
   .badge {
-    font-size: 0.79rem; background: rgba(255,255,255,0.16);
-    padding: 4px 10px; border-radius: 999px; color: #fff5f5; font-weight: 600;
+    font-size: 0.88rem; background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    padding: 5px 13px; border-radius: 999px; color: #ffffff; font-weight: 600;
   }
+  .badge-drive {
+    text-decoration: none; background: #fef3c7; color: #78350f;
+    border-color: #fcd34d; font-weight: 700;
+    transition: background-color 0.15s, transform 0.1s;
+  }
+  .badge-drive:hover { background: #fde68a; }
   main {
-    max-width: 1480px; margin: 14px auto; padding: 0 18px;
-    display: grid; grid-template-columns: 1.08fr 0.96fr; gap: 18px;
+    max-width: 1540px; margin: 18px auto; padding: 0 20px;
+    display: grid; grid-template-columns: 1.08fr 0.96fr; gap: 20px;
   }
   @media (max-width: 1020px) { main { grid-template-columns: 1fr; } }
   .panel {
     min-width: 0; background: var(--card); border: 1px solid var(--line);
-    border-radius: 8px; padding: 15px; box-shadow: 0 1px 3px rgba(11,44,53,0.05);
+    border-radius: 10px; padding: 18px; box-shadow: 0 2px 6px rgba(127, 29, 29, 0.05);
   }
-  .search-bar { display: flex; gap: 7px; margin-bottom: 8px; }
+  .search-bar { display: flex; gap: 9px; margin-bottom: 12px; }
   .search-bar input {
-    flex: 1; padding: 9px 12px; border: 1px solid #b6cbd0; border-radius: 6px;
-    font-size: 0.95rem;
+    flex: 1; height: 46px; padding: 0 15px; border: 1.5px solid var(--input-border);
+    border-radius: 8px; font-size: 1.06rem; color: var(--ink);
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
+  .search-bar input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.12); outline: none; }
   button {
-    background: var(--teal); color: #fff; border: none; border-radius: 6px;
-    padding: 9px 13px; font-weight: 600; cursor: pointer; font-size: 0.86rem;
+    background: var(--brand); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 18px; font-weight: 600; cursor: pointer; font-size: 0.98rem;
+    transition: background-color 0.15s, color 0.15s, border-color 0.15s;
   }
-  button.secondary { background: #e7f0f1; color: var(--teal-dark); }
+  button:hover:not(:disabled) { background: var(--brand-hover); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.secondary {
+    background: #f4eeee; color: #3f1d24; border: 1px solid #e6d5d5;
+  }
+  button.secondary:hover:not(:disabled) {
+    background: var(--brand-tint); color: var(--brand-dark); border-color: #fca5a5;
+  }
   button.accent { background: var(--indigo); color: #fff; }
+  button.accent:hover:not(:disabled) { background: #172e4c; }
   button.warm { background: var(--warm); color: #fff; }
-  button.small { padding: 4px 9px; font-size: 0.77rem; }
-  .lab-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  button.warm:hover:not(:disabled) { background: #9a3412; }
+  button.small { padding: 6px 12px; font-size: 0.9rem; border-radius: 7px; }
+  .lab-tabs { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
   .drawer {
-    background: #f6fbfa; border: 1px solid #bddbd7; border-radius: 7px;
-    padding: 11px 13px; margin-bottom: 11px; font-size: 0.82rem; display: none;
+    background: var(--brand-soft); border: 1px solid #f5c2c2; border-radius: 9px;
+    padding: 14px 16px; margin-bottom: 13px; font-size: 0.94rem; display: none;
   }
   .drawer.open { display: block; }
   .param-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px;
-    margin-top: 8px; align-items: end;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px;
+    margin-top: 10px; align-items: end;
   }
-  .param-grid label { display: block; font-weight: 600; font-size: 0.77rem; color: #20454e; }
+  .param-grid label { display: block; font-weight: 600; font-size: 0.9rem; color: #4a1d24; }
   .param-grid input[type="number"] {
-    width: 100%; height: 34px; padding: 0 8px; border: 1px solid #b8cdd1;
-    border-radius: 5px; margin-top: 3px; font-size: 0.82rem;
+    width: 100%; height: 38px; padding: 0 10px; border: 1.5px solid var(--input-border);
+    border-radius: 6px; margin-top: 4px; font-size: 0.94rem; background: #fff;
   }
-  .toggle-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 9px; padding-top: 8px; border-top: 1px dashed #cde0e2; }
-  .toggle-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-weight: 600; }
+  .toggle-row { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 11px; padding-top: 10px; border-top: 1px dashed #e6b8b8; }
+  .toggle-row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; font-size: 0.92rem; }
   .timing-bar {
-    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px;
-    font-size: 0.76rem; color: var(--muted);
+    display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 11px;
+    font-size: 0.88rem; color: var(--muted);
   }
   .timing-pill {
-    background: #eef4f5; border: 1px solid #d9e6e8; padding: 2px 7px; border-radius: 999px;
+    background: #f5efef; border: 1px solid #e6d8d8; padding: 4px 10px; border-radius: 999px;
   }
   .diacritics-note {
-    flex-basis: 100%; color: var(--ink); font-size: 0.87rem; line-height: 1.5;
-    overflow-wrap: anywhere; border-left: 3px solid #0f766e; padding: 4px 9px;
+    flex-basis: 100%; color: var(--ink); font-size: 0.95rem; line-height: 1.5;
+    overflow-wrap: anywhere; border-left: 3px solid var(--brand); padding: 5px 11px;
+    background: var(--brand-soft); border-radius: 0 6px 6px 0;
   }
-  .meta-line { font-size: 0.84rem; color: var(--muted); margin-bottom: 8px; }
+  .meta-line { font-size: 0.96rem; color: var(--muted); margin-bottom: 10px; }
   .kbd-hint {
-    font-size: 0.75rem; color: var(--muted); background: #f0f6f7;
-    padding: 5px 9px; border-radius: 5px; margin-bottom: 9px;
+    font-size: 0.88rem; color: var(--muted); background: #f5f0f0;
+    border: 1px solid #eae0e0; padding: 8px 12px; border-radius: 7px; margin-bottom: 11px;
+  }
+  .kbd-hint code {
+    background: #fff; border: 1px solid #dfd3d3; border-radius: 4px;
+    padding: 1px 5px; font-size: 0.86rem; color: var(--brand-dark); font-weight: 600;
   }
   .hit-card {
-    border: 1px solid var(--line); border-radius: 7px; padding: 11px;
-    margin-bottom: 10px; transition: border-color 0.15s;
+    border: 1px solid var(--line); border-radius: 9px; padding: 14px;
+    margin-bottom: 12px; transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .hit-card.active { border-color: var(--teal); background: #f8fcfb; box-shadow: 0 0 0 1px var(--teal); }
-  .hit-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-  .vote-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .hit-card.active {
+    border-color: var(--brand); background: var(--brand-soft);
+    box-shadow: 0 0 0 1px var(--brand);
+  }
+  .hit-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; font-size: 1rem; }
+  .vote-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
   .vote-pill {
-    font-size: 0.72rem; font-family: "Cascadia Mono", Consolas, monospace;
-    background: #0d313a; color: #b9f3ea; padding: 2px 6px; border-radius: 4px;
+    font-size: 0.82rem; font-family: "Cascadia Mono", Consolas, monospace;
+    background: #450a0a; color: #fee2e2; padding: 3px 8px; border-radius: 5px;
   }
-  .filmstrip { display: flex; gap: 6px; margin: 7px 0; overflow-x: auto; }
-  .filmstrip figure { margin: 0; text-align: center; font-size: 0.72rem; color: var(--muted); }
+  .filmstrip { display: flex; gap: 8px; margin: 9px 0; overflow-x: auto; }
+  .filmstrip figure { margin: 0; text-align: center; font-size: 0.84rem; color: var(--muted); }
   .filmstrip img {
-    width: 108px; height: 62px; object-fit: cover; border-radius: 4px;
+    width: 124px; height: 70px; object-fit: cover; border-radius: 5px;
     border: 2px solid transparent;
   }
-  .filmstrip figure.anchor img { border-color: var(--teal); }
+  .filmstrip figure.anchor img { border-color: var(--brand); }
   .ev-tag {
-    display: inline-block; background: #edf4f5; color: #16424b;
-    padding: 2px 7px; border-radius: 4px; font-size: 0.76rem; margin: 2px 4px 2px 0;
+    display: inline-block; background: #f4eeee; color: #3f1d24;
+    padding: 4px 9px; border-radius: 5px; font-size: 0.88rem; margin: 3px 5px 3px 0;
   }
-  .ev-tag.halo { background: #fdf2ec; color: #8c391e; }
-  video { width: 100%; border-radius: 6px; background: #000; max-height: 360px; }
+  .ev-tag.halo { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+  video { width: 100%; border-radius: 8px; background: #000; max-height: 400px; }
   .seek-status {
-    margin-top: 8px; padding: 8px 10px; border-radius: 5px;
-    background: #eef6f6; font-size: 0.83rem;
+    margin-top: 10px; padding: 10px 13px; border-radius: 7px;
+    background: var(--brand-soft); border: 1px solid #f5d0d0; font-size: 0.95rem;
   }
-  .context-nav { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .context-nav { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .compare-panel {
-    margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); display: none;
+    margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); display: none;
   }
   .similar-grid {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px;
   }
-  .similar-grid div { font-size: 0.74rem; cursor: pointer; }
-  .similar-grid img { width: 100%; height: 58px; object-fit: cover; border-radius: 4px; }
-  table.lab-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 8px; }
-  table.lab-table th { background: #0d313a; color: #fff; padding: 5px 7px; text-align: left; }
-  table.lab-table td { padding: 5px 7px; border-bottom: 1px solid #dce7e9; vertical-align: top; }
-  .bench-scroll { overflow-x: auto; margin: 6px 0 10px; }
+  .similar-grid div { font-size: 0.85rem; cursor: pointer; }
+  .similar-grid img { width: 100%; height: 66px; object-fit: cover; border-radius: 5px; }
+  table.lab-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 10px; }
+  table.lab-table th { background: var(--brand-dark); color: #fff; padding: 7px 9px; text-align: left; }
+  table.lab-table td { padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .bench-scroll { overflow-x: auto; margin: 8px 0 12px; }
   .bench-scroll table { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .bench-scroll .lab-table :is(th,td) { text-align: center; padding: 5px 4px; }
+  .bench-scroll .lab-table :is(th,td) { text-align: center; padding: 7px 6px; }
   .bench-scroll .lab-table th { line-height: 1.3; }
   .bench-scroll .lab-table th:first-child { position: sticky; left: 0; }
-  .bench-scroll .lab-table td:first-child { position: sticky; left: 0; background: #eef6f6; font-weight: 600; }
-  .bench-scroll tr:last-child { background: #dff3ee; color: var(--teal-dark); font-weight: 600; }
-  .bench-cases { max-height: 280px; overflow: auto; margin-top: 6px; }
-  .bench-case { padding: 9px 10px; margin-bottom: 5px; background: white; border-left: 3px solid var(--teal); }
-  .bench-case.miss { border-color: var(--warm); background: #fff8f5; }
-  .bench-case p { margin: 4px 0; color: var(--ink); }
-  .bench-case button { margin: 3px 4px 0 0; }
-  .ab-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
-  .corpus-scroll { max-height: 280px; overflow-y: auto; border: 1px solid #dce7e9; border-radius: 5px; padding: 6px; margin-top: 6px; background: #fff; }
-  .corpus-item { padding: 4px 6px; border-bottom: 1px solid #eef4f5; cursor: pointer; font-size: 0.78rem; }
-  .corpus-item:hover { background: #eef8f6; }
+  .bench-scroll .lab-table td:first-child { position: sticky; left: 0; background: var(--brand-soft); font-weight: 600; }
+  .bench-scroll tr:last-child { background: var(--brand-tint); color: var(--brand-dark); font-weight: 700; }
+  .bench-cases { max-height: 300px; overflow: auto; margin-top: 8px; }
+  .bench-case { padding: 10px 12px; margin-bottom: 7px; background: white; border-left: 3px solid var(--brand); font-size: 0.92rem; }
+  .bench-case.miss { border-color: var(--warm); background: #fff7ed; }
+  .bench-case p { margin: 5px 0; color: var(--ink); }
+  .bench-case button { margin: 4px 5px 0 0; }
+  .ab-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+  .corpus-scroll { max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; padding: 7px; margin-top: 8px; background: #fff; }
+  .corpus-item { padding: 7px 9px; border-bottom: 1px solid #f2e8e8; cursor: pointer; font-size: 0.92rem; line-height: 1.4; }
+  .corpus-item:hover { background: var(--brand-soft); }
   fieldset.mode-group {
-    border: 1px solid #cde0e2; border-radius: 6px; padding: 6px 10px; margin: 0 0 8px 0;
-    display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+    border: 1px solid #e6b8b8; border-radius: 7px; padding: 8px 12px; margin: 0 0 10px 0;
+    display: flex; gap: 16px; flex-wrap: wrap; align-items: center;
   }
-  fieldset.mode-group legend { font-size: 0.76rem; font-weight: 700; color: var(--teal-dark); padding: 0 4px; }
-  .field-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; min-width: 0; }
-  .field-row label { font-weight: 600; font-size: 0.78rem; color: #20454e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  fieldset.mode-group legend { font-size: 0.9rem; font-weight: 700; color: var(--brand-dark); padding: 0 5px; }
+  .field-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; min-width: 0; }
+  .field-row label { font-weight: 600; font-size: 0.9rem; color: #4a1d24; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .field-row input[type="text"], .field-row input[type="number"], .field-row select {
-    width: 100%; height: 34px; padding: 0 8px; border: 1px solid #b8cdd1;
-    border-radius: 5px; font-size: 0.82rem; line-height: 1.25; background: #fff; color: var(--ink);
+    width: 100%; height: 38px; padding: 0 10px; border: 1.5px solid var(--input-border);
+    border-radius: 6px; font-size: 0.94rem; line-height: 1.25; background: #fff; color: var(--ink);
   }
   .param-grid .field-row { margin-bottom: 0; }
   .param-grid .field-row input[type="number"] { margin-top: 0; }
-  .rev-preview { display: none; max-height: 92px; border-radius: 5px; border: 1px solid var(--line); margin-top: 4px; }
+  .rev-preview { display: none; max-height: 104px; border-radius: 6px; border: 1px solid var(--line); margin-top: 6px; }
   details.chap-item {
-    border: 1px solid #d4e2e4; border-radius: 6px; background: #fff; margin-bottom: 6px; padding: 6px 9px;
+    border: 1px solid var(--line); border-radius: 7px; background: #fff; margin-bottom: 8px; padding: 8px 11px;
   }
   details.chap-item summary {
-    cursor: pointer; font-weight: 700; font-size: 0.82rem; color: var(--teal-dark);
+    cursor: pointer; font-weight: 700; font-size: 0.94rem; color: var(--brand-dark);
     list-style: none; display: flex; align-items: center; gap: 6px;
   }
-  details.chap-item summary::before { content: "▸"; font-size: 0.85rem; transition: transform 0.15s; }
+  details.chap-item summary::before { content: "▸"; font-size: 0.9rem; transition: transform 0.15s; }
   details.chap-item[open] > summary::before { transform: rotate(90deg); }
   .scene-row {
-    border-top: 1px dashed #dce7e9; padding: 6px 0; margin-top: 6px; font-size: 0.78rem;
+    border-top: 1px dashed var(--line); padding: 7px 0; margin-top: 7px; font-size: 0.9rem;
   }
   .explain-panel {
-    margin-top: 12px; padding: 10px 12px; border: 1px solid #bddbd7; border-radius: 7px;
-    background: #f6fbfa; font-size: 0.8rem; display: none;
+    margin-top: 14px; padding: 12px 14px; border: 1px solid #f5c2c2; border-radius: 8px;
+    background: var(--brand-soft); font-size: 0.92rem; display: none;
+  }
+  @media (forced-colors: active) {
+    header { border-bottom: 2px solid CanvasText; }
+    .badge, .lang-switch, .hit-card.active { border: 2px solid Highlight; }
+    .lang-switch button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
   }
   @media (max-width: 640px) {
     header { padding: 12px; }
-    header h1 { font-size: 1rem; }
+    header h1 { font-size: 1.18rem; }
     .toolbar-top { width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr); }
     .toolbar-top select { min-width: 0; width: 100%; }
     .badge { grid-column: 1/-1; }
-    main { grid-template-columns: minmax(0,1fr); margin: 8px auto; padding: 0 8px; gap: 8px; }
-    .panel, .drawer { padding: 10px; }
+    main { grid-template-columns: minmax(0,1fr); margin: 10px auto; padding: 0 10px; gap: 10px; }
+    .panel, .drawer { padding: 12px; }
     .search-bar input { min-width: 0; }
     .ab-cols { grid-template-columns: minmax(0,1fr); }
     .param-grid, .similar-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -218,7 +266,7 @@
     <label for="configSelector" data-i18n="lbl_config">Cấu hình:</label>
     <select id="configSelector" name="configSelector"></select>
     <span class="badge" id="healthBadge" data-i18n="connecting">Đang kết nối...</span>
-    <a class="badge" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;background:#7f1d1d;color:#fde68a;border:1px solid #dc5b5b">Google Drive</a>
+    <a class="badge badge-drive" id="driveBadge" href="#" target="_blank" rel="noopener" style="display:none">Google Drive</a>
     <div class="lang-switch" role="group" aria-label="Ngôn ngữ giao diện">
       <button type="button" id="langViBtn" aria-pressed="true">VI</button>
       <button type="button" id="langEnBtn" aria-pressed="false">EN</button>
@@ -230,7 +278,7 @@
   <section class="panel">
     <search>
       <form class="search-bar" id="searchForm">
-        <input id="queryInput" name="query" type="search" enterkeyhint="search" autocorrect="off" spellcheck="false" data-i18n-placeholder="search_ph" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…" required />
+        <input id="queryInput" name="query" type="search" enterkeyhint="search" autocorrect="off" spellcheck="false" data-i18n-placeholder="search_ph" placeholder="Tìm cảnh, lời nói hoặc chữ trên hình (Việt / Anh)…" required />
         <button type="submit" data-i18n="btn_search">Tìm đoạn</button>
       </form>
     </search>
@@ -336,8 +384,8 @@
             <label for="revOcrHint">Chữ / mã trên ảnh (tùy chọn, bổ trợ FTS5 OCR):</label>
             <input type="text" id="revOcrHint" name="revOcrHint" placeholder="Ví dụ: 9-1-1, BƯU ĐIỆN..." />
           </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-            <label for="revImgWeight" style="font-size:0.78rem;font-weight:600">Trọng số ảnh: <span id="revWeightVal">0.75</span></label>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <label for="revImgWeight" style="font-size:0.9rem;font-weight:600">Trọng số ảnh: <span id="revWeightVal">0.75</span></label>
             <input type="range" id="revImgWeight" min="0.1" max="1.0" step="0.05" value="0.75" style="flex:1" />
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -362,14 +410,14 @@
             <div><label for="revClipEnd">Kết thúc (giây)</label><input type="number" id="revClipEnd" min="1" step="1" value="8" /></div>
             <button type="button" class="secondary small" id="revFromPlayingBtn">Lấy đoạn đang phát</button>
           </div>
-          <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.78rem;margin-bottom:8px">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.9rem;margin-bottom:10px">
             <input type="checkbox" id="revExcludeSelf" checked /> Loại trừ chính đoạn nguồn (tìm cảnh tương tự ở chỗ khác)
           </label>
           <div>
             <button type="submit" class="small">Tìm clip tương tự (căn chỉnh chuỗi)</button>
           </div>
         </div>
-        <div id="revStatus" aria-live="polite" style="margin-top:6px;font-size:0.78rem;color:var(--muted)"></div>
+        <div id="revStatus" aria-live="polite" style="margin-top:8px;font-size:0.9rem;color:var(--muted)"></div>
       </form>
     </div>
 
@@ -400,14 +448,14 @@
             <input type="text" id="descVlmModel" value="qwen2.5vl:3b" />
           </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
           <button type="submit" class="accent small" id="runDescBtn">Tạo mô tả &amp; phân chương</button>
-          <label style="font-size:0.78rem;display:inline-flex;align-items:center;gap:4px">
+          <label style="font-size:0.9rem;display:inline-flex;align-items:center;gap:5px">
             <input type="checkbox" id="descForceRefresh" /> Tạo lại (bỏ đệm cũ)
           </label>
         </div>
       </form>
-      <div id="descOutput" aria-live="polite" style="margin-top:6px;font-size:0.8rem;color:var(--muted)">Chọn video để sinh tóm tắt, danh sách chương và mô tả từng cảnh.</div>
+      <div id="descOutput" aria-live="polite" style="margin-top:8px;font-size:0.92rem;color:var(--muted)">Chọn video để sinh tóm tắt, danh sách chương và mô tả từng cảnh.</div>
     </div>
 
     <div class="drawer" id="randomDrawer">
@@ -442,16 +490,16 @@
           <button type="submit" class="accent small" id="startRandomBtn" data-i18n="rand_start">Bắt đầu chạy ngẫu nhiên</button>
           <button type="button" class="secondary small" id="nextRandomBtn" data-i18n="rand_next" disabled>Lượt kế</button>
           <button type="button" class="warm small" id="stopRandomBtn" data-i18n="rand_stop" disabled>Dừng</button>
-          <span id="randStatus" aria-live="polite" data-i18n="rand_hint" style="font-size:0.78rem;color:var(--muted)">Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.</span>
+          <span id="randStatus" aria-live="polite" data-i18n="rand_hint" style="font-size:0.9rem;color:var(--muted)">Mỗi lần bấm sẽ xáo trộn danh sách lượt video mới.</span>
         </div>
       </form>
-      <div class="corpus-scroll" id="randQueueBox" style="margin-top:8px;max-height:220px;display:none"></div>
+      <div class="corpus-scroll" id="randQueueBox" style="margin-top:10px;max-height:240px;display:none"></div>
     </div>
 
     <div class="drawer" id="refineDrawer">
       <strong data-i18n="refine_heading">Tìm tiếp lượt 2 và chọn khung mẫu đúng / loại</strong>
-      <input id="followupInput" type="text" style="width:100%;height:34px;padding:0 9px;margin-top:6px;border:1px solid #b6cbd0;border-radius:5px;font-size:0.84rem" data-i18n-placeholder="refine_ph" placeholder="Nhập gợi ý bổ sung lượt 2..." />
-      <div style="margin-top:7px;display:flex;justify-content:space-between;align-items:center">
+      <input id="followupInput" type="text" style="width:100%;height:38px;padding:0 10px;margin-top:8px;border:1.5px solid var(--input-border);border-radius:6px;font-size:0.94rem" data-i18n-placeholder="refine_ph" placeholder="Nhập gợi ý bổ sung lượt 2..." />
+      <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
         <span id="rocchioInfo">Khung mẫu: +0 thích / -0 loại</span>
         <div>
           <button type="button" class="secondary small" id="clearFeedbackBtn" data-i18n="btn_clear_fb">Xóa mẫu</button>
@@ -460,13 +508,13 @@
       </div>
     </div>
 
-    <div id="demoAlertBox" style="display:none;background:#fdf3ee;border-left:4px solid #c85a3b;padding:10px 12px;border-radius:5px;margin-bottom:10px;font-size:0.85rem">
+    <div id="demoAlertBox" style="display:none;background:#fef2f2;border-left:4px solid var(--brand);padding:11px 14px;border-radius:6px;margin-bottom:12px;font-size:0.94rem">
       <strong data-i18n="unmounted_lbl">Chưa gắn chỉ mục:</strong>
       <button type="button" class="small" id="mountDemoBtn" data-i18n="btn_mount_demo" style="margin-left:8px">Gắn ngay kho mẫu</button>
     </div>
 
-    <div id="demoChips" style="display:none;margin-bottom:9px;font-size:0.78rem">
-      <span data-i18n="sample_queries_lbl" style="color:#516b72;font-weight:600;margin-right:4px">Truy vấn mẫu:</span>
+    <div id="demoChips" style="display:none;margin-bottom:11px;font-size:0.92rem">
+      <span data-i18n="sample_queries_lbl" style="color:var(--muted);font-weight:700;margin-right:6px">Truy vấn mẫu:</span>
       <span id="demoChipsList"></span>
     </div>
 
@@ -492,15 +540,15 @@
     <div class="explain-panel" id="explainBox" aria-live="polite"></div>
 
     <div class="compare-panel" id="compareBox">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <strong style="font-size:0.88rem" id="compareTitle" data-i18n="compare_title">So sánh cạnh nhau</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong style="font-size:0.98rem" id="compareTitle" data-i18n="compare_title">So sánh cạnh nhau</strong>
         <button type="button" class="secondary small" id="closeCompareBtn" data-i18n="btn_close">Đóng</button>
       </div>
-      <video id="comparePlayer" controls preload="metadata" style="max-height:240px"></video>
+      <video id="comparePlayer" controls preload="metadata" style="max-height:260px"></video>
     </div>
 
-    <div id="similarSection" style="margin-top:14px;display:none">
-      <strong style="font-size:0.88rem" data-i18n="similar_title">Khung hình gần nhất trong kho:</strong>
+    <div id="similarSection" style="margin-top:16px;display:none">
+      <strong style="font-size:0.98rem" data-i18n="similar_title">Khung hình gần nhất trong kho:</strong>
       <div class="similar-grid" id="similarGrid"></div>
     </div>
   </section>
@@ -544,7 +592,7 @@ const I18N = {
     lbl_index: 'Chỉ mục:',
     lbl_config: 'Cấu hình:',
     connecting: 'Đang kết nối...',
-    search_ph: 'Tìm cảnh, lời nói hoặc chữ trên hình (tiếng Việt hoặc tiếng Anh)…',
+    search_ph: 'Tìm cảnh, lời nói hoặc chữ trên hình (Việt / Anh)…',
     btn_search: 'Tìm đoạn',
     tab_params: 'Tham số',
     tab_ab: 'So sánh 2 cấu hình',
@@ -1009,7 +1057,7 @@ function renderResponse(data) {
     card.innerHTML = `
       <div class="hit-head">
         <strong>#${h.rank} · Video ${h.vid} [${fmtMs(h.start_ms)} – ${fmtMs(h.end_ms)})</strong>
-        <span style="font-size:0.81rem;color:#0f766e;font-weight:700">Σ RRF: ${h.score.toFixed(4)}</span>
+        <span style="font-size:0.92rem;color:var(--brand);font-weight:700">Σ RRF: ${h.score.toFixed(4)}</span>
       </div>
       <div class="vote-row">${votesHtml}</div>
       <div class="filmstrip">${stripHtml}</div>
@@ -1067,7 +1115,7 @@ document.getElementById('runAbBtn').onclick = async () => {
         <strong>Nhánh Trái: ${data.left.config_id} (${data.left.elapsed_ms} ms)</strong>
         ${fmtSide(data.left)}
       </div>
-      <div style="background:#fff;padding:8px;border:1px solid #0f766e;border-radius:5px">
+      <div style="background:#fff;padding:10px;border:1.5px solid var(--brand);border-radius:6px">
         <strong>Nhánh Phải: ${data.right.config_id} (${data.right.elapsed_ms} ms)</strong>
         ${fmtSide(data.right)}
       </div>
@@ -1468,7 +1516,7 @@ document.getElementById('describeForm').onsubmit = async (e) => {
 
     out.innerHTML = `
       <div style="background:#fff;border:1px solid #d4e2e4;border-radius:6px;padding:8px 10px;margin-bottom:8px">
-        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:4px">
+        <div style="font-size:0.88rem;color:var(--muted);margin-bottom:5px">
           <strong>${escapeText(data.vid)}</strong> · ${fmtMs(data.duration_ms)} · Chế độ: <code>${escapeText(data.mode_used)}</code> (<code>${escapeText(data.model_used)}</code>, ${cacheTag})
         </div>
         <div><strong>Tóm tắt (VI):</strong> ${escapeText(data.summary_vi)}</div>
@@ -1553,8 +1601,8 @@ function renderRandomQueue() {
     row.className = 'corpus-item';
     if (idx === randCursor) {
       row.setAttribute('aria-current', 'true');
-      row.style.background = '#e2f4f1';
-      row.style.borderLeft = '3px solid #0f766e';
+      row.style.background = 'var(--brand-tint)';
+      row.style.borderLeft = '3px solid var(--brand)';
       row.style.fontWeight = '600';
     }
     const langBadge = it.video_lang === 'en' ? 'EN' : 'VI';
