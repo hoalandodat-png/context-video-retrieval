@@ -58,7 +58,7 @@ Recording manifests (`data/dev.csv`, `data/test.csv`), the browser labeler (`pyt
 2. **Sliding-window fusion and reranking:** 8-second windows (4-second stride) combine frame cosine (`SigLIP 2`, natively bilingual), FTS5 `ASR` and `OCR` (with a `±4s` neighbor halo at `0.35`, `window_coverage` normalization, multi-card subtitle chaining, and an offline EN-to-VI glossary/MT bridge for English queries), and semantic `ASR_SEM`. `D1` reranks single-event candidates with a 10-feature L2-regularized pairwise linear model (`sir.reranker`, `scripts/train_reranker.py`).
 3. **Temporal ordering and boundary refinement:** Multi-clause queries (`k >= 2`) link in `O(k·T)` via monotone-queue dynamic programming with a `30,000 ms` gap ceiling. Boundaries refine at 1-second resolution clamped to `PySceneDetect` cuts while grouping consecutive shots sharing a visual caption (`SCENE_OCR`).
 4. **Abstention gate (`D1`):** Candidates failing code/number verification (`missing_number_token`, covering digits plus compound spoken numbers `>= 10` in both Vietnamese and English, checked strictly against `ASR`/`OCR` and never `CAPTION`), temporal ordering (`excluded_by_ordering`), or minimum confidence floors return `status="no_match"`. `VR@5` is recorded before the gate.
-5. **Reverse retrieval and 2-tier descriptions (`sir.reverse`, `sir.describe`):** Supports searching by external image or frame anchor with optional text modifiers (`POST /api/search/by-image`), ordered sequence alignment for short clips (`POST /api/search/by-clip`), reverse segment explanation (`POST /api/explain-segment`), and 2-tier scene captioning + chaptering (`POST /api/describe/{vid}`, extractive 0-VRAM default or local Ollama/OpenAI-compatible VLM via contact sheets, cached in a sidecar SQLite database).
+5. **Reverse retrieval and bidirectional Video ↔ Description (`sir.reverse`, `sir.describe`):** Supports searching by external image or frame anchor with optional text modifiers (`POST /api/search/by-image`), ordered sequence alignment for short clips (`POST /api/search/by-clip`), reverse segment explanation (`POST /api/explain-segment`), 2-tier scene captioning + chaptering for indexed or uploaded clips (`POST /api/describe/{vid}`, `POST /api/describe/upload`, extractive 0-VRAM default or local Ollama/OpenAI-compatible VLM via contact sheets, cached in sidecar SQLite), and multi-sentence free-form description search (`POST /api/search/by-description`).
 
 ### External Google Drive media cache (`sir.drive_media`)
 
@@ -154,7 +154,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency t
 ```text
 ├── .github/workflows/ci.yml   # Pytest on Ubuntu & Windows (Python 3.12)
 ├── assets/                    # UI screenshots
-├── benchmarks/                # Ext-VN-12 and Ext-VN-24 tables, hashes, CV reports
+├── benchmarks/                # Bilingual-VI-EN, Ext-VN-12, and Ext-VN-24 tables, hashes, CV reports
 ├── configs/                   # A1..D1 YAMLs, reranker weights, canary specs, Drive manifest
 ├── data/                      # Video corpus CSV manifests
 ├── docs/                      # Setup guide, source credits, and evaluation reports

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "context-video-retrieval"
-version = "0.5.1"
-description = "Local bilingual (Vietnamese-English) context-aware video moment retrieval across visual frames, speech, and scene text, with reverse search and 2-tier captioning."
+version = "0.6.0"
+description = "Bilingual (VI-EN) local context-aware video moment retrieval across frames, speech, and scene text — reverse image/clip search & bidirectional Video ↔ Description (95% R@1 on Ext-VN-24 & Bilingual-30)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11,<3.14"

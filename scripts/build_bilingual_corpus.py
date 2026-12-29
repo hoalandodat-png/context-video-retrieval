@@ -90,7 +90,7 @@ def prepare_english_videos(
 
     ffmpeg_exe = resolve_ffmpeg_binary("ffmpeg")
     headers = {
-        "User-Agent": "ContextVideoRetrieval/0.5 (https://github.com/hoalandodat-png/context-video-retrieval)"
+        "User-Agent": "ContextVideoRetrieval/0.6 (https://github.com/hoalandodat-png/context-video-retrieval)"
     }
 
     en_rows: list[dict[str, str]] = []

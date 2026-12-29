@@ -250,7 +250,7 @@ def create_app(
     api = FastAPI(
         title="Context Video Retrieval API",
         version=__version__,
-        description="Tìm khoảnh khắc video song ngữ Việt–Anh cục bộ bằng hình ảnh, lời thoại và chữ trên hình.",
+        description="Truy xuất khoảnh khắc video song ngữ Việt–Anh cục bộ theo hình ảnh, lời thoại và chữ trên hình, hỗ trợ tìm ngược ảnh/clip và chuyển đổi hai chiều Video ↔ Mô tả.",
     )
     api.state.runtime = runtime
 

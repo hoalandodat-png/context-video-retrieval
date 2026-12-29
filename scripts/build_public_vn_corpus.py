@@ -247,7 +247,7 @@ def download_and_transcode(
 
     ffmpeg_exe = resolve_ffmpeg_binary("ffmpeg")
     headers = {
-        "User-Agent": "ContextVideoRetrieval/0.5 (https://github.com/hoalandodat-png/context-video-retrieval)"
+        "User-Agent": "ContextVideoRetrieval/0.6 (https://github.com/hoalandodat-png/context-video-retrieval)"
     }
     manifest_rows: list[dict[str, str]] = []
     selected = PUBLIC_VIETNAMESE_VIDEOS[:subset]
