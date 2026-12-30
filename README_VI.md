@@ -61,7 +61,7 @@ Danh mục `data/dev.csv`, `data/test.csv`, công cụ gán nhãn `python -m sir
 4. **Kho video trên Google Drive (`sir.drive_media`):**
    - Tệp [`configs/drive_media.json`](configs/drive_media.json) lưu mã tệp và `SHA-256` cho video cùng gói ảnh thu nhỏ. Ứng dụng lưu bộ đệm ngoài thư mục dự án (`%LOCALAPPDATA%\ContextVideoRetrieval\media_cache`) và phát qua `HTTP 206 Partial Content`.
 
-![Phát video qua HTTP 206 từ bộ đệm Google Drive và bảng điểm thành phần RRF](assets/ui_search_playback.png)
+![Phát video HTTP 206 trên chỉ mục bilingual-so400m-vlm kèm bằng chứng Qwen2.5-VL và phiếu RRF](assets/ui_search_playback.png)
 
 ## Các giới hạn hiện tại
 

@@ -65,7 +65,7 @@ Recording manifests (`data/dev.csv`, `data/test.csv`), the browser labeler (`pyt
 
 Video files and frame thumbnails are kept outside Git and mapped by file ID and SHA-256 in [`configs/drive_media.json`](configs/drive_media.json). On playback or `scripts/sync_drive_media.py --prefetch`, files cache locally under `%LOCALAPPDATA%\ContextVideoRetrieval\media_cache` (overridable via `SIR_MEDIA_CACHE_DIR`) and stream through FastAPI with `HTTP 206 Partial Content`.
 
-![HTTP 206 video playback from external Drive cache and per-channel RRF breakdown](assets/ui_search_playback.png)
+![HTTP 206 video playback on bilingual-so400m-vlm with Qwen2.5-VL caption evidence and RRF votes](assets/ui_search_playback.png)
 
 ## Known Limitations
 

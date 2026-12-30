@@ -233,7 +233,7 @@ def create_labeler_app(
     labels_dir: str | Path | None = None,
 ) -> FastAPI:
     root = Path(project_root or Path(__file__).resolve().parent.parent).resolve()
-    wb_path = Path(xlsx_path or (root / "Theo-doi-Scene-Intelligence-Retrieval.xlsx")).resolve()
+    wb_path = Path(xlsx_path or (root / "Theo-doi-Context-Video-Retrieval.xlsx")).resolve()
     d_root = Path(data_root or (root / "data")).resolve()
     l_dir = Path(labels_dir or (root / "labels")).resolve()
 

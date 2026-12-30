@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23991b1b'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23ffffff'/%3E%3C/svg%3E">
 <title>Context Video Retrieval</title>
 <style>
   :root {
@@ -820,9 +821,10 @@ function renderHeaderStatus() {
   if (!lastHealthData) return;
   const h = lastHealthData;
   const c = h.counts || {};
+  const vlmPart = (c.caption && c.caption > 0) ? ` · ${c.caption} VLM` : '';
   badge.textContent = uiLang === 'en'
-    ? `${h.index} · ${c.videos || 0} videos · ${c.asr || 0} ASR · ${c.ocr || 0} OCR`
-    : `${h.index} · ${c.videos || 0} video · ${c.asr || 0} ASR · ${c.ocr || 0} OCR`;
+    ? `${h.index} · ${c.videos || 0} videos · ${c.asr || 0} ASR · ${c.ocr || 0} OCR${vlmPart}`
+    : `${h.index} · ${c.videos || 0} video · ${c.asr || 0} ASR · ${c.ocr || 0} OCR${vlmPart}`;
   if (dBadge && h.drive_media && h.drive_media.configured) {
     dBadge.style.display = 'inline-block';
     dBadge.href = h.drive_media.folder_url || '#';
@@ -1152,7 +1154,12 @@ function renderResponse(data) {
     const evHtml = (h.evidence || []).map(ev => {
       const cls = ev.in_halo ? 'ev-tag halo' : 'ev-tag';
       const haloLbl = ev.in_halo ? ' (±4s halo)' : '';
-      return `<span class="${cls}"><strong>${ev.kind}${haloLbl}:</strong> ${escapeText(ev.snippet || fmtMs(ev.at_ms))}</span>`;
+      let snip = ev.snippet || fmtMs(ev.at_ms);
+      if (ev.kind === 'CAPTION' && snip.includes(' || ')) {
+        const parts = snip.split(' || ');
+        snip = isEn ? (parts[1] || parts[0]) : parts[0];
+      }
+      return `<span class="${cls}"><strong>${ev.kind}${haloLbl}:</strong> ${escapeText(snip)}</span>`;
     }).join('');
 
     card.innerHTML = `
@@ -1875,7 +1882,9 @@ document.getElementById('describeForm').onsubmit = async (e) => {
         const row = document.createElement('div');
         row.className = 'scene-row';
         const ents = (sc.entities || []).slice(0, 4).map(en => `<span class="ev-tag">${escapeText(en)}</span>`).join('');
-        const scPrompt = sc.asr_text || sc.ocr_text || sc.caption_vi;
+        const scPrompt = isEn
+          ? (sc.caption_en || sc.asr_text || sc.ocr_text)
+          : (sc.asr_text || sc.ocr_text || sc.caption_vi);
         row.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
             <strong>${isEn ? 'Scene' : 'Cảnh'} #${sc.scene_id + 1} [${fmtMs(sc.start_ms)}–${fmtMs(sc.end_ms)})</strong>

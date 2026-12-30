@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "context-video-retrieval"
 version = "0.7.0"
-description = "Bilingual (VI-EN) local context-aware video moment retrieval (SigLIP2-SO400M-384 + Qwen2.5-VL-7B 4-bit + PhoWhisper/Whisper + VietOCR) — reverse image/clip search & bidirectional Video ↔ Description."
+description = "Local bilingual (VI-EN) context-aware video moment retrieval using SigLIP2-SO400M-384, Qwen2.5-VL-7B 4-bit, PhoWhisper/Whisper, and VietOCR, with reverse image/clip search and Video <-> Description."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11,<3.14"
