@@ -168,3 +168,26 @@ def test_extended_evaluations_and_2fps_indexing(tmp_path: Path) -> None:
         assert (tmp_path / "err_out" / str(err_cases[0]["contact_sheet"])).is_file()
     finally:
         store.close()
+
+
+def test_self_recorded_pipeline_status_and_labeler_progress(tmp_path: Path) -> None:
+    from scripts.run_self_recorded_pipeline import inspect_self_recorded_status
+
+    root = Path(__file__).resolve().parent.parent
+    st = inspect_self_recorded_status(root=root)
+    assert st["anti_leakage_ok"] is True
+    assert st["videos"]["dev_expected"] == 10
+    assert st["videos"]["test_expected"] == 20
+    assert st["labels"]["dev_expected"] == 48
+    assert st["labels"]["test_expected"] == 72
+    assert st["labels"]["relabel_48h_expected"] == 20
+
+    app = create_labeler_app(project_root=root, labels_dir=tmp_path / "labels")
+    client = TestClient(app)
+    r = client.get("/api/labeler/state?mode=dev")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["recording_progress"]["total_expected"] == 30
+    assert body["recording_progress"]["dev_expected"] == 10
+    assert body["recording_progress"]["test_expected"] == 20
+    assert body["total_slots"] == 48

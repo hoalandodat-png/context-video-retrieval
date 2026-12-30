@@ -77,46 +77,24 @@ Nếu muốn tự chạy lại bước dựng chỉ mục `SigLIP2-SO400M-384 + 
 
 ## 3. Quy trình gán nhãn, lập chỉ mục và đánh giá trên kho tự quay (`V01–V30`)
 
-### Bước 1: Chuẩn bị tệp video thô
-Chép các tệp `V01.mp4` .. `V30.mp4` theo danh mục [data/dev.csv](../data/dev.csv) và [data/test.csv](../data/test.csv) vào `data\raw\`. Hệ thống mặc định dùng `PhoWhisper-small` bản CTranslate2 FP16 (`mad1999/pho-whisper-small-ct2`) chạy qua `faster-whisper` nên không cần khai báo `HF_TOKEN`.
+Kịch bản điều phối [`scripts/run_self_recorded_pipeline.py`](../scripts/run_self_recorded_pipeline.py) kiểm tra tự động tiến độ quay, thời lượng chuẩn `180s–300s`, tính chống rò rỉ `source_group`, độ đồng thuận gán lại mù 48 giờ (`mean tIoU >= 0,70`) và khóa chấm 1 lần trên tập `Test`:
 
-### Bước 2: Gán nhãn mốc thời gian trên trình duyệt
 ```powershell
+# 1. Chép V01..V30 vào data\raw\ rồi kiểm tra tiến độ và chuẩn hóa sang MP4 30 fps CFR
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage status
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage normalize-raw
+
+# 2. Mở công cụ gán nhãn trên http://127.0.0.1:8010 (Dev 48 câu -> Test 72 câu -> sau 48h gán lại 20 câu)
 .\.venv\Scripts\python.exe -m sir.labeler --port 8010
-```
-Mở `http://127.0.0.1:8010`, gán lần lượt `dev` (48 câu), `test` (72 câu) và sau tối thiểu 48 giờ mở chế độ `relabel_48h` (20 câu ẩn mốc cũ) để kiểm tra độ đồng thuận biên thời gian:
 
-```powershell
-.\.venv\Scripts\python.exe scripts\validate_corpus_and_labels.py `
-  --dev-labels labels\dev.jsonl `
-  --test-labels labels\test.jsonl `
-  --relabel-48h labels\relabel_48h.jsonl
-```
+# 3. Dừng web chính để trống VRAM, lập chỉ mục và chấm tập Dev (chọn --encoder base hoặc so400m)
+.\scripts\stop_web.ps1
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage ingest-dev --encoder base
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage eval-dev
 
-### Bước 3: Lập chỉ mục và kiểm tra toàn vẹn
-```powershell
-.\.venv\Scripts\python.exe -m sir.ingest `
-  --manifest data\dev.csv `
-  --raw-dir data\raw `
-  --auto-asr `
-  --auto-ocr `
-  --hybrid-text-encoder dangvantuan/vietnamese-document-embedding `
-  --out index\dev-v1
-
-.\.venv\Scripts\python.exe -m sir.check --index index\dev-v1 --canary configs\canary_dev.json
+# 4. Kiểm định nhãn & độ đồng thuận 48 giờ, rồi chạy chấm khóa ĐÚNG 1 LẦN trên tập Test
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage validate-labels
+.\.venv\Scripts\python.exe scripts\run_self_recorded_pipeline.py --stage locked-test --encoder base
 ```
 
-### Bước 4: Đánh giá trên `Dev` và chấm khóa 1 lần trên `Test`
-```powershell
-# Chạy đối sánh A1..D1 và phân tích lỗi trên tập Dev
-.\.venv\Scripts\python.exe scripts\run_experiments.py --mode dev-ablation --index index\dev-v1 --labels labels\dev.jsonl
-.\.venv\Scripts\python.exe scripts\run_robustness_and_error_report.py --index index\dev-v1 --labels labels\dev.jsonl
-
-# Ghi nhận mã khóa phiên bản trước khi mở tập Test
-.\.venv\Scripts\python.exe -m sir.diagnostics --locks
-
-# Lập chỉ mục và chấm 1 lần trên tập Test
-.\.venv\Scripts\python.exe -m sir.ingest --manifest data\test.csv --raw-dir data\raw --auto-asr --auto-ocr --hybrid-text-encoder dangvantuan/vietnamese-document-embedding --out index\test-v1
-.\.venv\Scripts\python.exe scripts\run_experiments.py --mode locked-test --index index\test-v1 --labels labels\test.jsonl --out-dir runs\test_final
-```
-Ba tệp TSV tổng hợp trạng thái, độ trễ và chỉ số sẽ được xuất ra trong `runs\test_final\`.
+Kết quả chấm khóa 1 lần (gồm mã khóa phiên bản `version_locks.txt` và 3 tệp TSV tổng hợp trạng thái, độ trễ, chỉ số) được xuất vào `runs\test_final\`. Nếu muốn chạy thủ công từng bước thay cho kịch bản điều phối, dùng trực tiếp `python -m sir.ingest`, `python -m sir.check`, `scripts/validate_corpus_and_labels.py` và `scripts/run_experiments.py --mode locked-test`.

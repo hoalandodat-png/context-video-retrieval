@@ -96,16 +96,17 @@ def load_specs_from_excel(xlsx_path: Path) -> tuple[list[QuerySlotSpec], dict[st
     """Đọc danh sách mã câu và kịch bản cảnh từ tệp `.xlsx` (hoặc `thesis_brain/*.xlsx`),
     lùi về `configs/labeler_slots_schema.json` khi không có tệp bảng tính.
     """
-    actual_xlsx = xlsx_path
-    if not actual_xlsx.is_file():
-        brain_cand = xlsx_path.parent / "thesis_brain" / xlsx_path.name
-        if brain_cand.is_file():
-            actual_xlsx = brain_cand
-        else:
-            schema_cand = xlsx_path.parent / "configs" / "labeler_slots_schema.json"
-            if schema_cand.is_file():
-                return _load_specs_from_json_schema(schema_cand)
-            return [], {}
+    candidates = [
+        xlsx_path,
+        xlsx_path.parent / "thesis_brain" / xlsx_path.name,
+        xlsx_path.parent / "thesis_brain" / "Theo-doi-Scene-Intelligence-Retrieval.xlsx",
+    ]
+    actual_xlsx = next((p for p in candidates if p.is_file()), None)
+    if actual_xlsx is None:
+        schema_cand = xlsx_path.parent / "configs" / "labeler_slots_schema.json"
+        if schema_cand.is_file():
+            return _load_specs_from_json_schema(schema_cand)
+        return [], {}
     xlsx_path = actual_xlsx
 
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -284,18 +285,33 @@ def create_labeler_app(
                 item["blind_query_only"] = blind_prompts[qid]
             mode_slots.append(item)
 
-        # Liệt kê danh sách tệp MP4 thực tế hiện có trong `data/playback`, `data/raw` hoặc trên Google Drive
+        # Liệt kê danh sách tệp video thực tế hiện có trong `data/playback`, `data/raw` hoặc trên Google Drive
         available_videos: list[str] = []
+        local_self_vids: set[str] = set()
         for sub in ("playback", "raw"):
             folder = d_root / sub
             if folder.is_dir():
-                for mp4 in sorted(folder.glob("*.mp4")):
-                    if mp4.stem not in available_videos:
-                        available_videos.append(mp4.stem)
+                for vid_f in sorted(folder.iterdir()):
+                    if vid_f.is_file() and vid_f.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm"):
+                        if vid_f.stem not in available_videos:
+                            available_videos.append(vid_f.stem)
+                        if vid_f.stem in scenes:
+                            local_self_vids.add(vid_f.stem)
         drive_mf = DriveMediaManifest.load(default_drive_manifest_path(root))
         for d_vid in sorted(drive_mf.videos.keys()):
             if d_vid not in available_videos:
                 available_videos.append(d_vid)
+
+        dev_vids_expected = {k for k, sc in scenes.items() if sc.split == "dev"}
+        test_vids_expected = {k for k, sc in scenes.items() if sc.split == "test"}
+        recording_progress = {
+            "total_expected": len(scenes),
+            "recorded_total": len(local_self_vids),
+            "dev_recorded": len(local_self_vids & dev_vids_expected),
+            "dev_expected": len(dev_vids_expected),
+            "test_recorded": len(local_self_vids & test_vids_expected),
+            "test_expected": len(test_vids_expected),
+        }
 
         return {
             "mode": mode,
@@ -303,6 +319,7 @@ def create_labeler_app(
             "total_slots": len(mode_slots),
             "completed_slots": len(saved_map),
             "available_videos": available_videos,
+            "recording_progress": recording_progress,
             "scenes": {k: asdict(v) for k, v in scenes.items()},
             "slots": mode_slots,
         }
@@ -340,16 +357,21 @@ def create_labeler_app(
 
     @app.get("/media/{vid}")
     def serve_video(vid: str) -> FileResponse:
-        cands = [(d_root / sub / f"{vid}.mp4").resolve() for sub in ("playback", "raw")]
+        cands = [
+            (d_root / sub / f"{vid}{ext}").resolve()
+            for sub in ("playback", "raw")
+            for ext in (".mp4", ".mov", ".webm", ".mkv")
+        ]
         try:
             resolved = resolve_or_fetch_video(vid, project_root=root, local_candidates=cands)
         except DriveMediaError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         if resolved is not None and resolved.is_file():
-            return FileResponse(resolved, media_type="video/mp4")
+            media_t = "video/mp4" if resolved.suffix.lower() in (".mp4", ".mov") else "application/octet-stream"
+            return FileResponse(resolved, media_type=media_t)
         raise HTTPException(
             status_code=404,
-            detail=f"Chưa tìm thấy {vid}.mp4 cục bộ hoặc trên cấu hình Google Drive (configs/drive_media.json)",
+            detail=f"Chưa tìm thấy {vid}.mp4 trong data/raw/ hoặc data/playback/",
         )
 
     return app
