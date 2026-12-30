@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections import Counter
 import csv
+import hashlib
 import json
 from pathlib import Path
 import re
 import urllib.parse
 
 from sir.evaluate import load_labels_jsonl
-from sir.storage import IndexStore, sha256_file
+from sir.storage import IndexStore
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,8 +67,8 @@ def test_heldout30_index_and_labels_integrity() -> None:
     finally:
         store.close()
 
-    # Kiểm tra tóm tắt kết quả chính thức đã lưu và khớp mã băm manifest hiện tại
-    mf_sha = sha256_file(idx_dir / "manifest.json")
+    # Kiểm tra tóm tắt kết quả chính thức đã lưu và khớp mã băm manifest chuẩn LF (bền với CRLF/LF giữa Windows và Linux)
+    mf_sha = hashlib.sha256((idx_dir / "manifest.json").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     for stem in ("base224_60q_accented", "base224_60q_unaccented"):
         p = ROOT / "benchmarks" / "heldout_30" / f"{stem}.json"
         assert p.is_file()
