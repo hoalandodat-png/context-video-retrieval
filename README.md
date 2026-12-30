@@ -11,6 +11,20 @@ The repository ships two ready-to-use 30-video bilingual indexes (`EXT01–EXT24
 1. **`index/bilingual-so400m-vlm` (default high-tier VLM index, `17.5 MB`):** Encodes all 2,971 frames at `384×384` with `google/siglip2-so400m-patch14-384` (1,152-d, FP16) plus **166 bilingual scene captions** generated offline by `Qwen2.5-VL-7B-Instruct` (`4-bit NF4` on RTX 2070, embedded alongside 416 speech segments via `intfloat/multilingual-e5-base`). On pure visual retrieval (`A1`, `Ext-VN-24`), `SO400M-384` improves `R@5@0.5` from `23/60` to `27/60` (`+6.7 pp`) and solves silent visual scenes missed by `Base-224` (e.g., `PUB55` dashcam `EXT16` reaches `R@1 >= 0.7`), while serving pre-indexed `Qwen2.5-VL-7B` descriptions directly in `Video ↔ Description` without loading a VLM at inference time (~`2.9 GB` VRAM, `159.8 ms` `p95`, `20/20` `VR@5`, `18/20` `R@1@0.5`, `14/20` `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms on [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl), `27/30` = `90.0%` on unseen `Ext-VN-24`). Full comparison: [`docs/Bao-cao-Nang-tang-SO400M-VLM.md`](docs/Bao-cao-Nang-tang-SO400M-VLM.md), [`benchmarks/bilingual_so400m_vlm/`](benchmarks/bilingual_so400m_vlm/).
 2. **`index/bilingual-vi-en` (lightweight Base-224 tier, `12.6 MB`):** Uses `google/siglip2-base-patch16-224` (768-d) + `intfloat/multilingual-e5-base` (~`1.7 GB` VRAM, `113.9 ms` `p95`). On [`labels/bilingual_vi_en_eval.jsonl`](labels/bilingual_vi_en_eval.jsonl) with frozen `Ext-VN-12` weights, `D1` reaches `20/20` (`100%`) `VR@5`, `19/20` (`95.0%`) `R@1@0.5`, `14/20` (`70.0%`) `R@1@0.7`, `2/2` `Order@1`, `0/4` false alarms, and `0/20` false rejections ([`docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md`](docs/Bao-cao-Thu-nghiem-Bilingual-VI-EN.md), [`benchmarks/bilingual_vi_en/`](benchmarks/bilingual_vi_en/)).
 
+## Independent Held-Out Evaluation on `Heldout-30` (30 disjoint videos, 60 queries)
+
+To test true zero-shot generalization without modifying code, thresholds, or reranker weights, [`index/heldout-30`](index/heldout-30) indexes 30 completely disjoint Wikimedia Commons videos (`HO01–HO30`, 0/30 overlap with `EXT01–EXT24` and `EN01–EN06`, [`docs/Nguon-video-Heldout-30.md`](docs/Nguon-video-Heldout-30.md)) evaluated once on a balanced 60-query set ([`labels/heldout_30_eval.jsonl`](labels/heldout_30_eval.jsonl): 12 each of `image`, `speech`, `ocr`, `order`, and `none`, including 6 reversed-order pairs `HO_P01–HO_P06`):
+
+| Tier (frozen `Ext-VN-12` weights) | Config | VR@5 | R@5 (≥0.5) | R@1 (≥0.5) | R@1 (≥0.7) | Order@1 | False Alarm | False Rej. | `p95` |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Base-224` (`index/heldout-30`, accented) | `C2` | 46/48 | 40/48 | 33/48 | 17/48 | 10/12 | 9/12 | 0/48 | - |
+| `Base-224` (`index/heldout-30`, accented) | `D1` | **46/48** (`95.8%`) | 35/48 | 28/48 | 14/48 | 8/12 | **2/12** | 5/48 | `99.1 ms` |
+| `Base-224` (`index/heldout-30`, unaccented) | `D1` | **46/48** (`95.8%`) | 33/48 | 27/48 | 15/48 | 8/12 | **2/12** | 6/48 | `111.9 ms` |
+| `SO400M-384` (`runs/heldout-30-so400m`, accented) | `D1` | **47/48** (`97.9%`) | 34/48 | **29/48** | **16/48** | **9/12** | **1/12** | 5/48 | `126.5 ms` |
+| `SO400M-384` (`runs/heldout-30-so400m`, unaccented) | `D1` | **47/48** (`97.9%`) | 34/48 | **29/48** | **18/48** | **9/12** | **1/12** | 6/48 | `140.2 ms` |
+
+All 6/6 wrong-number and absent-topic negatives were rejected (`0/6` false alarms on both tiers). All 5/5 `D1` false rejections stem from one un-tuned formatting gap (`1400` vs `"1,400"` / `"3.000"` thousands separators in `missing_number_token`). Full tables and error analysis: [`docs/Bao-cao-Thu-nghiem-Heldout-30.md`](docs/Bao-cao-Thu-nghiem-Heldout-30.md), [`benchmarks/heldout_30/`](benchmarks/heldout_30/).
+
 ## Public Evaluation on `Ext-VN-24` (24 videos, 72 queries)
 
 The Vietnamese benchmark index (`index/ext-vn-24`) spans 24 Wikimedia Commons videos (42m 22s total), 2,541 frames at 1 fps, 620 sliding windows, 612 `PySceneDetect` shots, 338 `PhoWhisper` speech segments, and 2,360 `VietOCR` text lines. The web benchmark can score all 72 queries ([`labels/ext_vn24_eval.jsonl`](labels/ext_vn24_eval.jsonl)) or only the 36 new queries on `EXT13–EXT24` ([`labels/ext_vn24_unseen_eval.jsonl`](labels/ext_vn24_unseen_eval.jsonl)). Both runs search all 24 videos using `D1` with frozen weights trained on `Ext-VN-12`.
@@ -94,7 +108,7 @@ uv venv --python 3.12 .venv
 
 ### Run the web app on `bilingual-so400m-vlm` / `bilingual-vi-en` / `Ext-VN-24`
 
-The app selects `index/bilingual-so400m-vlm` (`SigLIP2-SO400M-384` + 166 `Qwen2.5-VL-7B` captions, ~2.9 GB VRAM) by default when present; `bilingual-vi-en` (`Base-224`, ~1.7 GB VRAM), `ext-vn-24`, `ext-vn-12`, and `public-vn-v1` remain selectable in the header bar (and switching models automatically frees GPU VRAM). See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
+The app selects `index/bilingual-so400m-vlm` (`SigLIP2-SO400M-384` + 166 `Qwen2.5-VL-7B` captions, ~2.9 GB VRAM) by default when present; `bilingual-vi-en` (`Base-224`, ~1.7 GB VRAM), `heldout-30`, `ext-vn-24`, `ext-vn-12`, and `public-vn-v1` remain selectable in the header bar (and switching models automatically frees GPU VRAM). See [`docs/Huong-dan-Chay-Du-an.md`](docs/Huong-dan-Chay-Du-an.md) for Drive cache setup and fallback download from Wikimedia Commons.
 
 ```powershell
 # Inspect Drive manifest registrations and local cache counts
@@ -155,7 +169,7 @@ Stop the web server first (`.\scripts\stop_web.ps1`) so GPU memory and latency t
 ```text
 ├── .github/workflows/ci.yml   # Pytest on Ubuntu & Windows (Python 3.12)
 ├── assets/                    # UI screenshots
-├── benchmarks/                # Bilingual-VI-EN, Ext-VN-12, and Ext-VN-24 tables, hashes, CV reports
+├── benchmarks/                # Bilingual-VI-EN, Heldout-30, Ext-VN-12, and Ext-VN-24 tables, hashes, CV reports
 ├── configs/                   # A1..D1 YAMLs, reranker weights, canary specs, Drive manifest
 ├── data/                      # Video corpus CSV manifests
 ├── docs/                      # Setup guide, source credits, and evaluation reports

@@ -459,6 +459,17 @@ def create_app(
                     {"label": "17. Video Anh (An ninh DHS)", "label_en": "17. EN Video (TSA & DHS)", "query": "TSA officers confiscating more than 2,600 firearms nationwide"},
                 ])
             return examples
+        if store.version.startswith("heldout-30"):
+            return [
+                {"label": "1. Tàu phóng vũ trụ (Ảnh EN)", "label_en": "1. Space shuttle launch (Visual EN)", "query": "Space shuttle launching upward with bright orange flames into a cloudy sky"},
+                {"label": "2. Không dấu (Cơ trưởng Phạm Trung Nam)", "label_en": "2. Unaccented VI (Pilot witness)", "query": "co truong pham trung nam ke chuyen bay tu sai gon di da nang roi ve ha noi"},
+                {"label": "3. Xuyên ngôn ngữ (VI → EN Camera JPL)", "label_en": "3. Cross-lingual (VI → EN JPL camera)", "query": "Camera nhỏ gọn trên điện thoại di động ban đầu được phát triển tại JPL cho vệ tinh không gian"},
+                {"label": "4. Biển hiệu OCR (BERING SEA TAXI)", "label_en": "4. On-screen OCR (BERING SEA TAXI)", "query": "Sign on the taxi reading BERING SEA TAXI 359-5000"},
+                {"label": "5. Chuỗi 2 sự kiện (A → B, Al Gore)", "label_en": "5. Ordered events (A → B, Al Gore)", "query": "Al Gore calls to put a price on carbon in markets then put a price on denial in politics"},
+                {"label": "6. Đảo thứ tự (Từ chối D1)", "label_en": "6. Reversed order (D1 reject)", "query": "Al Gore calls to put a price on denial in politics before putting a price on carbon in markets"},
+                {"label": "7. Chuỗi 2 sự kiện (Y tế COVID)", "label_en": "7. Ordered events (Lungs → Ventilator)", "query": "The lungs fill up with fluid then patients may need a ventilator to help them breathe"},
+                {"label": "8. Sai mã số (Từ chối D1)", "label_en": "8. Wrong code (D1 reject)", "query": "The Global Risks Report 2017 states 94% of US manufacturing jobs were lost to trade under code 774"},
+            ]
         if store.version.startswith("public-vn"):
             return [
                 {"label": "1. Đa kênh (Ảnh + Lời + Chữ)", "label_en": "1. Multimodal (Visual + ASR + OCR)", "query": "cấp đổi giấy phép lái xe tại bưu điện"},
@@ -521,6 +532,7 @@ def create_app(
         label_candidates = {
             "bilingual-so400m-vlm": project_root / "labels" / "bilingual_vi_en_eval.jsonl",
             "bilingual-vi-en": project_root / "labels" / "bilingual_vi_en_eval.jsonl",
+            "heldout-30": project_root / "labels" / "heldout_30_eval.jsonl",
             "ext-vn-24": project_root / "labels" / "ext_vn24_eval.jsonl",
             "ext-vn-12": project_root / "labels" / "ext_vn12_eval.jsonl",
             "public-vn-v1": project_root / "labels" / "public_vn_eval.jsonl",

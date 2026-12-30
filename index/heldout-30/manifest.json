@@ -1,0 +1,27 @@
+{
+  "version": "heldout-30",
+  "split": "ext",
+  "encoder_id": "google/siglip2-base-patch16-224",
+  "dim": 768,
+  "text_encoder_id": "intfloat/multilingual-e5-base",
+  "text_dim": 768,
+  "tokenizer_id": "vi-syllable-bigram-v2",
+  "window_cfg": {
+    "window_ms": 8000,
+    "stride_ms": 4000
+  },
+  "counts": {
+    "videos": 30,
+    "frames": 2820,
+    "windows": 687,
+    "asr": 305,
+    "ocr": 3625,
+    "shots": 585
+  },
+  "file_hashes": {
+    "index.db": "c9f87e022cd800838027ad735a191907db1e24f1bd057ccdd72e714cbf955030",
+    "vectors.f32.npy": "78dd57dc5e711afab20e375009bf5b1099bed2bbe966cada6c2e420b959dd8c1",
+    "text_vectors.f32.npy": "c889e5dfcde50385ddb0d2d889b6bcced46379eda407c6239e90af14e0917207",
+    "text_evidence_ids.i64.npy": "042a206632e7dea662d90e32846db52f24f025ffc22b424a7c9882b0711daafd"
+  }
+}
