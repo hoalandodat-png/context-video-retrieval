@@ -598,8 +598,8 @@ def create_app(
                     "r1_05": f"{agg.r1_05_hits}/{agg.positive_queries}",
                     "r5_07": f"{agg.r5_07_hits}/{agg.positive_queries}",
                     "r1_07": f"{agg.r1_07_hits}/{agg.positive_queries}",
-                    "order1": f"{agg.order1_hits}/{agg.order_queries}" if agg.order_queries else "—",
-                    "false_alarm": f"{agg.false_alarms}/{agg.negative_queries}" if agg.negative_queries else "—",
+                    "order1": f"{agg.order1_hits}/{agg.order_queries}" if agg.order_queries else "-",
+                    "false_alarm": f"{agg.false_alarms}/{agg.negative_queries}" if agg.negative_queries else "-",
                     "false_rej": f"{agg.false_rejections}/{agg.positive_queries}",
                     "avg_ms": avg_ms,
                 }

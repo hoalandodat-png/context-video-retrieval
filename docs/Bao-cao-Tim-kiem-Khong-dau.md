@@ -32,12 +32,12 @@ Các mốc tính bằng giây, đối chiếu giữa dự đoán cũ (`runs/publ
 
 ## Cách xử lý truy vấn
 
-1. [Bộ phân tích tiếng Việt](../sir/vietnamese.py) tách sự kiện trước khi thêm dấu để giữ quan hệ “rồi”, “sau khi”, “trước khi”. Bộ nhận diện chữ trên hình và lời nói hỗ trợ từ khóa không dấu. Câu dài viết hoa toàn bộ không tự động tăng trọng số OCR. Lời yêu cầu như “tìm đoạn video” được lược khi mã hóa ngữ nghĩa.
+1. [Bộ phân tích tiếng Việt](../sir/vietnamese.py) tách sự kiện trước khi thêm dấu để giữ quan hệ "rồi", "sau khi", "trước khi". Bộ nhận diện chữ trên hình và lời nói hỗ trợ từ khóa không dấu. Câu dài viết hoa toàn bộ không tự động tăng trọng số OCR. Lời yêu cầu như "tìm đoạn video" được lược khi mã hóa ngữ nghĩa.
 2. [Mô-đun thêm dấu](../sir/diacritics.py) dùng [Claví vi-VN v3](https://huggingface.co/ai4irl/clavi-accent-restoration) trên máy. Chỉ các vế chưa có dấu và có ít nhất hai từ đủ điều kiện mới qua mô hình. Mỗi chữ chỉ nhận biến thể cùng chữ gốc. Mã chứa số, cụm có gạch nối và chữ viết tắt trong câu thường được giữ nguyên.
-3. Hệ thống tìm các cặp từ kề nhau trong lời thoại và chữ trên hình. Chỉ sửa theo chỉ mục nếu có ít nhất hai dòng ủng hộ và các dòng khớp thống nhất cách viết. Nhờ vậy “trieu son” trong PUB04 được khôi phục thành “triệu sơn”.
+3. Hệ thống tìm các cặp từ kề nhau trong lời thoại và chữ trên hình. Chỉ sửa theo chỉ mục nếu có ít nhất hai dòng ủng hộ và các dòng khớp thống nhất cách viết. Nhờ vậy "trieu son" trong PUB04 được khôi phục thành "triệu sơn".
 4. [Thuật toán tìm kiếm](../sir/search.py) dùng bản đã thêm dấu để mã hóa ảnh và ngữ nghĩa lời nói. Tìm từ khóa và kiểm tra mã vẫn dùng câu gốc. C1, C2 và D1 bật tính năng này. Nếu thiếu mô hình, hệ thống dùng câu gốc và trả trạng thái `unavailable`.
 
-D1 đã thêm dấu cho 12/12 câu không dấu và bỏ qua bước này cho 12/12 câu có dấu. Đó là số câu đã được xử lý. Một số từ vẫn sai dấu, chẳng hạn “đứng” thành “dựng” trong PUB07 và “dân cử” thành “dân cư” trong PUB09. Giao diện hiển thị bản dự đoán để người dùng kiểm tra.
+D1 đã thêm dấu cho 12/12 câu không dấu và bỏ qua bước này cho 12/12 câu có dấu. Đó là số câu đã được xử lý. Một số từ vẫn sai dấu, chẳng hạn "đứng" thành "dựng" trong PUB07 và "dân cử" thành "dân cư" trong PUB09. Giao diện hiển thị bản dự đoán để người dùng kiểm tra.
 
 ## Độ bền với các cách gõ
 
@@ -46,7 +46,7 @@ Cùng 12 câu được dùng lại cho từng kiểu nhập. Cột giữa lấy 
 | Kiểu nhập không dấu | Hạng 1 lần đầu ≥ 0,5 | Hạng 1 cuối ≥ 0,5 |
 |---|---:|---:|
 | Viết hoa toàn bộ | 7/10 | 9/10 |
-| Thêm “tim doan video” | 8/10 | 9/10 |
+| Thêm "tim doan video" | 8/10 | 9/10 |
 | Giữ nguyên kiểu viết hoa thường | 9/10 | 9/10 |
 
 Ở cả ba kiểu nhập cuối, D1 đúng thứ tự 2/2 và báo nhầm 0/2. Bộ kiểm tra biến thể (`runs/public_vn_ascii_v2/robustness_ext.json`) đạt 9/10 khi bỏ dấu, 8/10 khi đổi cách diễn đạt và 4/4 khi đổi cú pháp thứ tự. Các biến thể xuất phát từ cùng một bộ câu nên không cộng gộp thành các mẫu độc lập.

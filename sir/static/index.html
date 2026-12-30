@@ -399,7 +399,7 @@
             <img id="revImagePreview" class="rev-preview" alt="Xem trước ảnh truy vấn" />
           </div>
           <div class="field-row">
-            <label for="revTextMod">Mô tả chữ điều chỉnh (tùy chọn, vd: “ban đêm”, “đoạn giải thích chi phí”):</label>
+            <label for="revTextMod">Mô tả chữ điều chỉnh (tùy chọn, vd: "ban đêm", "đoạn giải thích chi phí"):</label>
             <input type="text" id="revTextMod" name="revTextMod" placeholder="Nhập thêm mô tả chữ bằng tiếng Việt hoặc tiếng Anh..." />
           </div>
           <div class="field-row">
@@ -2008,7 +2008,7 @@ async function runRandomRound(idx) {
     randActive = false;
     document.getElementById('stopRandomBtn').disabled = true;
     document.getElementById('nextRandomBtn').disabled = false;
-    st.textContent = `Hoàn tất ${randItems.length}/${randItems.length} lượt ngẫu nhiên — bấm "Bắt đầu chạy ngẫu nhiên" để xáo trộn lượt mới.`;
+    st.textContent = `Hoàn tất ${randItems.length}/${randItems.length} lượt ngẫu nhiên. Bấm "Bắt đầu chạy ngẫu nhiên" để xáo trộn lượt mới.`;
     return;
   }
   randCursor = idx;

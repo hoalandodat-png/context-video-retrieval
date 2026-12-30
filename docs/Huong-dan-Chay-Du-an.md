@@ -6,9 +6,9 @@ Các lệnh dưới đây chạy trên **Windows PowerShell** từ thư mục g�
 cd "F:\ĐỒ ÁN TỐT NGHIỆP"
 ```
 
-## 1. Chạy giao diện web trên kho song ngữ 30 video (`bilingual-so400m-vlm`, `bilingual-vi-en`) và `ext-vn-24`
+## 1. Chạy giao diện web trên các kho công khai (`bilingual-so400m-vlm`, `bilingual-vi-en`, `heldout-30`, `ext-vn-24`)
 
-Kho mã có sẵn 5 chỉ mục: `index/bilingual-so400m-vlm` (mặc định, 30 video: 24 tiếng Việt + 6 tiếng Anh, mã hóa ảnh `SigLIP2-SO400M-384` kèm 166 mô tả cảnh `Qwen2.5-VL-7B`), `index/bilingual-vi-en` (tầng nhẹ `Base-224` 30 video), `index/ext-vn-24`, `index/ext-vn-12` và `index/public-vn-v1`. Tìm kiếm và chấm điểm chỉ cần chỉ mục và trọng số mô hình. Để phát video và hiện ảnh thu nhỏ, ứng dụng tìm trong bộ đệm ngoài dự án. Xem [nguồn kho song ngữ 30 video](Nguon-video-Bilingual-VI-EN.md), [báo cáo nâng tầng SO400M + VLM](Bao-cao-Nang-tang-SO400M-VLM.md) và [nguồn 24 video tiếng Việt](Nguon-video-Ext-VN-24.md).
+Kho mã có sẵn 6 chỉ mục: `index/bilingual-so400m-vlm` (mặc định, 30 video: 24 tiếng Việt + 6 tiếng Anh, mã hóa ảnh `SigLIP2-SO400M-384` kèm 166 mô tả cảnh `Qwen2.5-VL-7B`), `index/bilingual-vi-en` (tầng nhẹ `Base-224` 30 video), `index/heldout-30` (30 video kiểm định độc lập `HO01–HO30`, trùng lặp `0/30`), `index/ext-vn-24`, `index/ext-vn-12` và `index/public-vn-v1`. Tìm kiếm và chấm điểm chỉ cần chỉ mục và trọng số mô hình. Để phát video và hiện ảnh thu nhỏ, ứng dụng tìm trong bộ đệm ngoài dự án. Xem [nguồn kho song ngữ 30 video](Nguon-video-Bilingual-VI-EN.md), [báo cáo nâng tầng SO400M + VLM](Bao-cao-Nang-tang-SO400M-VLM.md), [báo cáo kiểm định Heldout-30](Bao-cao-Thu-nghiem-Heldout-30.md) và [nguồn 24 video tiếng Việt](Nguon-video-Ext-VN-24.md).
 
 [SIR-DATN-Videos](https://drive.google.com/drive/folders/1iaUU8p5K_AsWWyT2FxmzZxfQAJcNhiQc) chứa đủ 30 tệp video (`EXT01.mp4`–`EXT24.mp4`, `EN01.mp4`–`EN06.mp4`) và gói `ext_vn24_thumbs.zip` với 2.971 ảnh 1 fps. [Cấu hình Drive](../configs/drive_media.json) lưu mã tệp, kích thước và SHA-256. Bộ đệm mặc định nằm ở `%LOCALAPPDATA%\ContextVideoRetrieval\media_cache`. Có thể đổi vị trí bằng biến môi trường `SIR_MEDIA_CACHE_DIR`.
 
@@ -48,10 +48,10 @@ Nếu chưa tải mô hình này, hệ thống vẫn tìm bằng câu gốc trê
 ```
 
 Giao diện tại `http://127.0.0.1:8000` có các nhóm chức năng chính:
-1. Chọn chỉ mục và cấu hình (`A1..D1`): chuyển trực tiếp giữa `bilingual-so400m-vlm`, `bilingual-vi-en`, `ext-vn-24`, `ext-vn-12`, `public-vn-v1`, `demo-smoke` trên thanh trên cùng (tự giải phóng VRAM khi đổi bộ mã hóa ảnh).
+1. Chọn chỉ mục và cấu hình (`A1..D1`): chuyển trực tiếp giữa `bilingual-so400m-vlm`, `bilingual-vi-en`, `heldout-30`, `ext-vn-24`, `ext-vn-12`, `public-vn-v1`, `demo-smoke` trên thanh trên cùng (tự giải phóng VRAM khi đổi bộ mã hóa ảnh).
 2. Tham số: thay đổi trọng số kênh, giới hạn khoảng cách hai sự kiện, hoặc bật/tắt tự thêm dấu ngay trong phiên mà không ghi đè tệp YAML gốc.
 3. So sánh 2 cấu hình: chạy song song 2 cấu hình (ví dụ `A1` và `D1`) trên cùng câu truy vấn để so khoảng thời gian hạng 1.
-4. Chấm `A1–D1`: chạy đủ 10 cấu hình trên bộ nhãn của kho đang mở (`bilingual-so400m-vlm` và `bilingual-vi-en`: 24 câu song ngữ; `ext-vn-24`: 72 câu hoặc riêng `PUB37–PUB72`), có tùy chọn chấm bản bỏ dấu.
+4. Chấm `A1–D1`: chạy đủ 10 cấu hình trên bộ nhãn của kho đang mở (`bilingual-so400m-vlm` và `bilingual-vi-en`: 24 câu song ngữ; `heldout-30`: 60 câu kiểm định độc lập; `ext-vn-24`: 72 câu hoặc riêng `PUB37–PUB72`), có tùy chọn chấm bản bỏ dấu.
 5. Tìm ảnh / clip, Video ↔ Mô tả, Chạy ngẫu nhiên: tìm ngược từ ảnh ngoài hoặc clip ngắn (`POST /api/search/by-image`, `/api/search/by-clip`), xem mô tả cảnh `Qwen2.5-VL-7B` đã đánh sẵn hoặc tải tệp video cục bộ (`POST /api/describe/{vid}`, `/api/describe/upload`), tìm ngược từ đoạn mô tả tự do (`POST /api/search/by-description`), hoặc bật chế độ xáo trộn nhiều lượt video Việt–Anh (`POST /api/random-rounds`).
 6. Xem dữ liệu kho và Lọc lượt 2: tra cứu danh sách cảnh `PySceneDetect`, lời thoại `PhoWhisper`/`Whisper`, chữ `VietOCR`, bảng điểm RRF và phản hồi liên quan lượt 2.
 

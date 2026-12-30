@@ -65,8 +65,8 @@ Dùng [bộ sinh biến thể](../scripts/run_robustness_and_error_report.py) v�
 | Biến thể | R@1 ≥ 0,5 | R@5 ≥ 0,5 | Order@1 |
 |---|---:|---:|---:|
 | Bỏ dấu | 6/10 | 7/10 | 2/2 |
-| Thêm cụm dẫn “Khúc video quay cảnh…” | 8/10 | 8/10 | 2/2 |
-| Viết lại với “sau khi” và “trước khi” | 4/4 | 4/4 | 4/4 |
+| Thêm cụm dẫn "Khúc video quay cảnh..." | 8/10 | 8/10 | 2/2 |
+| Viết lại với "sau khi" và "trước khi" | 4/4 | 4/4 | 4/4 |
 
 Khi bỏ dấu, PUB04, PUB06, PUB07 và PUB08 trượt ở hạng đầu. Bộ từ đồng nghĩa hiện chưa khớp từ nào trong 10 câu gốc nên cả 10 biến thể ở hàng thứ hai chỉ thêm cụm dẫn (chi tiết từng câu được xuất cục bộ tại `runs/public_vn_v1/robustness_ext.json`).
 

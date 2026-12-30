@@ -60,7 +60,7 @@ HELDOUT_30_SPECS: list[tuple[str, str, str, str]] = [
     ("HO24", "en", "SG_HO_EN_04", "File:How do we change our attitude towards climate change- - Christiana Figueres.webm"),
     ("HO25", "en", "SG_HO_EN_05", "File:Malala- Feminism Is Not Complicated.webm"),
     ("HO26", "en", "SG_HO_EN_06", "File:The Global Risk Report 2017.webm"),
-    ("HO27", "en", "SG_HO_EN_07", "File:Did you know that NASA technology is all around you- From the camera in your phone to lifesaving medical devices — and so much more — innovations developed for space often come back to improve life on Eart (What is a NASA Spinoff).webm"),
+    ("HO27", "en", "SG_HO_EN_07", "File:Did you know that NASA technology is all around you- From the camera in your phone to lifesaving medical devices \u2014 and so much more \u2014 innovations developed for space often come back to improve life on Eart (What is a NASA Spinoff).webm"),
     ("HO28", "en", "SG_HO_EN_08", "File:How Big is Space - We Asked a NASA Expert.webm"),
     ("HO29", "en", "SG_HO_EN_09", "File:Kate Rubins- Science on the Space Station.webm"),
     ("HO30", "en", "SG_HO_EN_10", "File:NASA-led Study Explains How Black Holes Shine in Hard X-rays.ogv"),

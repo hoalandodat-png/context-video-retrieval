@@ -33,7 +33,7 @@ R@1 và R@5 xét đoạn đúng video và đủ tỉ lệ giao trên hợp theo 
 - **PUB48 và PUB55** đều chọn nhầm EXT11. Ở PUB55, đoạn đúng của EXT16 vẫn nằm trong 5 kết quả đầu (`tIoU@5 = 0,887`).
 - **PUB58** trả đúng video chợ Hội An nhưng lấy cảnh ở giây 94,733–102,733. Người bán đeo găng xanh xuất hiện ở giây 68,5–73,2.
 - **PUB62 và PUB65** đạt đúng sau khi giữ các lần xuất hiện sớm của mã số lặp trong DP đa sự kiện (`186 → 187`, `tIoU = 0,750` ở EXT14) và kẹp biên cuối theo thẻ phụ đề OCR (`tIoU = 0,675` ở EXT22).
-- **PUB37, PUB47 và PUB59** chỉ trượt khi bỏ dấu. Ở PUB37, hệ thống khôi phục “Đà Nẵng” thành “đã nâng”. Ở PUB59, “kiệu có rèm” trở thành “kiệu cỏ rèm”. Đây là các sai khác quan sát được, chưa tách riêng ảnh hưởng nhân quả của từng bước.
+- **PUB37, PUB47 và PUB59** chỉ trượt khi bỏ dấu. Ở PUB37, hệ thống khôi phục "Đà Nẵng" thành "đã nâng". Ở PUB59, "kiệu có rèm" trở thành "kiệu cỏ rèm". Đây là các sai khác quan sát được, chưa tách riêng ảnh hưởng nhân quả của từng bước.
 
 Đối chiếu kết quả từng câu trong hai bảng [có dấu](../benchmarks/ext_vn24/D1_accented.csv) và [không dấu](../benchmarks/ext_vn24/D1_unaccented.csv). Các cột thời gian dùng mili giây và khoảng nửa mở `[start_ms, end_ms)`.
 

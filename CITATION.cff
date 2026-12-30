@@ -18,6 +18,8 @@ keywords:
   - "reverse video retrieval"
   - "video-to-description"
   - "siglip2"
+  - "qwen2-5-vl"
+  - "vlm"
   - "phowhisper"
   - "paddleocr"
   - "vietocr"

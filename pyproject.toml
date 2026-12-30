@@ -23,6 +23,8 @@ keywords = [
     "video-captioning",
     "vietnamese-nlp",
     "siglip2",
+    "qwen2-5-vl",
+    "vlm",
     "faster-whisper",
     "paddleocr",
     "vietocr",

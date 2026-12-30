@@ -2,7 +2,7 @@
 
 Báo cáo này ghi nhận kết quả đánh giá tổng quát hóa không rò rỉ dữ liệu (*zero-shot held-out evaluation*) của hệ thống **Context Video Retrieval** trên 30 video công khai hoàn toàn mới (`HO01–HO30`, trích từ Wikimedia Commons, 0/30 trùng lặp với `EXT01–EXT24` và `EN01–EN06`).
 
-Toàn bộ trọng số xếp hạng (`configs/reranker_d1.json`), cấu hình tham số (`configs/A1.yaml` đến `configs/D1.yaml`) và mã nguồn tìm kiếm (`sir/search.py`) được **giữ nguyên đóng băng** từ tập huấn luyện `Ext-VN-12` và chạy đánh giá đúng 1 lượt trên `heldout-30`, không tinh chỉnh lại bất kỳ ngưỡng hay trọng số nào sau khi xem kết quả.
+Toàn bộ trọng số xếp hạng (`configs/reranker_d1.json`), cấu hình tham số (`configs/A1.yaml` đến `configs/D1.yaml`) và mã nguồn tìm kiếm (`sir/search.py`) được **giữ nguyên đóng băng** từ tập huấn luyện `Ext-VN-12` và chạy đánh giá đúng 1 lượt trên `heldout-30`, không chỉnh lại ngưỡng hay trọng số sau khi xem kết quả.
 
 > Ghi chú tách bạch dữ liệu: `heldout-30` là tập kiểm định độc lập trên video công khai giấy phép mở, báo cáo song song với `Ext-VN-24` / `bilingual-vi-en` và **không** gộp chung hay thay thế cho tập tự quay `V01–V30` (`data/dev.csv`, `data/test.csv`).
 
@@ -75,17 +75,17 @@ Kết quả đối chiếu trên cùng 60 truy vấn ([so400m_60q_accented.md](.
 
 ---
 
-## 4. Phân tích sai số trung thực và hàm ý cải tiến
+## 4. Phân tích sai số và hướng cải thiện
 
-Chính vì không điều chỉnh mã nguồn hay trọng số trên `heldout-30`, phép kiểm định này phơi bày rõ 3 điểm nghẽn thực tế khi đưa hệ thống ra kho video mới hoàn toàn:
+Do giữ nguyên mã nguồn và trọng số, lượt chạy trên `heldout-30` chỉ ra 3 nguyên nhân sai số chính khi đưa hệ thống sang kho video mới:
 
-1. **Chuẩn hóa dấu tách hàng nghìn trong cổng kiểm tra số (`5/5` ca từ chối nhầm của `D1`):** Toàn bộ 5 ca từ chối nhầm (`HOQ17`, `HOQ24`, `HOQ32`, `HOQ38`, `HOQ39`) đều xuất phát từ cùng một lỗi `missing_number_token`. Người hỏi nhập số viết liền (`1400`, `186000`, `3000`), trong khi ASR tiếng Anh xuất định dạng có dấu phẩy (`1,400`, `186,000`) hoặc OCR tiếng Việt dùng dấu chấm (`3.000 mét`, `0.45 km?`). Lỗi này làm mất luôn 2 cặp thuận-đảo `HO_P02` và `HO_P03` dù bộ giải thứ tự `C1` đã bắt trúng cả hai câu thuận (`12/12 Order@1`). Nếu chuẩn hóa chuỗi số bỏ dấu phẩy/chấm phân tách hàng nghìn ở phiên bản sau, `D1` có thể phục hồi ngay 5 câu dương này mà không làm tăng báo nhầm.
+1. **Chuẩn hóa dấu tách hàng nghìn trong cổng kiểm tra số (`5/5` ca từ chối nhầm của `D1`):** Toàn bộ 5 ca từ chối nhầm (`HOQ17`, `HOQ24`, `HOQ32`, `HOQ38`, `HOQ39`) đều xuất phát từ cùng một lỗi `missing_number_token`. Người hỏi nhập số viết liền (`1400`, `186000`, `3000`), trong khi ASR tiếng Anh xuất định dạng có dấu phẩy (`1,400`, `186,000`) hoặc OCR tiếng Việt dùng dấu chấm (`3.000 mét`, `0.45 km?`). Lỗi này làm mất luôn 2 cặp thuận-đảo `HO_P02` và `HO_P03` dù bộ giải thứ tự `C1` đã bắt trúng cả hai câu thuận (`12/12 Order@1`). Chuẩn hóa chuỗi số bỏ dấu phẩy/chấm phân tách hàng nghìn ở phiên bản sau có thể phục hồi ngay 5 câu dương này mà không làm tăng báo nhầm.
 2. **Độ dài cửa sổ trượt 8 giây cố định trên các cảnh thị giác dài (`HOQ05`, `HOQ07`, `HOQ09`, `HOQ18`):** Ở cả 4 câu này trên `SO400M-384`, `D1` tìm trúng chính xác video và đặt đoạn dự đoán 8 giây ngay giữa tâm cảnh đáp án (ví dụ `HO14 [75-83s]` nằm trọn trong cảnh cầu vàng `[71,6-88,7s]`, `HO17 [16-24s]` nằm trọn trong cảnh xuống tàu `[6,3-27,4s]`, `HO19 [51,5-59,5s]` nằm trọn trong cảnh hang động `[45-63,8s]`). Do độ dài cảnh thật lớn hơn gấp đôi cửa sổ 8 giây, `tIoU` bị chặn ở mức `0,38-0,47` (sát ngưỡng `0,50`). Kết hợp mô tả cảnh VLM hoặc mở rộng gom cảnh thích ứng theo đường cong cosine dài hơn sẽ xử lý trực tiếp nhóm lỗi biên này.
-3. **Báo nhầm duy nhất trên câu đảo thứ tự có từ khóa chồng lấn (`HOQ49` / `HO_P01`):** Trong `HO01`, phụ đề OCR của bước 6 và bước 7 xuất hiện liền kề với cùng cụm `"giấy bạc"`, khiến câu đảo thứ tự vẫn tìm được cửa sổ ngắn `[66,4-70,0s]` khớp cả hai vế. Trong khi đó, 6/6 câu âm sai số liệu hoặc vắng mặt chủ đề (`HOQ55–HOQ60`) đều bị từ chối tuyệt đối (`0/6` FA) trên cả hai tầng mô hình.
+3. **Báo nhầm duy nhất trên câu đảo thứ tự có từ khóa chồng lấn (`HOQ49` / `HO_P01`):** Trong `HO01`, phụ đề OCR của bước 6 và bước 7 xuất hiện liền kề với cùng cụm `"giấy bạc"`, khiến câu đảo thứ tự vẫn tìm được cửa sổ ngắn `[66,4-70,0s]` khớp cả hai vế. Trong khi đó, 6/6 câu âm sai số liệu hoặc vắng mặt chủ đề (`HOQ55–HOQ60`) đều bị từ chối sạch (`0/6` FA) trên cả hai tầng mô hình.
 
 ---
 
-## 5. Kết luận cho bảo vệ đồ án
+## 5. Tổng kết
 
-- Trên 30 video độc lập chưa từng xuất hiện trong quá trình xây dựng và tinh chỉnh hệ thống, cấu hình đóng băng `D1` vẫn duy trì **VR@5 = 95,8% (Base-224)** và **97,9% (SO400M-384)**, **từ chối 91,7% truy vấn âm (`1/12` FA trên SO400M-384, `0/6` trên sai số/vắng mặt)**, giữ ổn định khi bỏ dấu tiếng Việt (khôi phục chính xác 32 câu Việt và không làm hỏng 26 câu Anh) với độ trễ p95 chỉ **99-140 ms**.
-- Đường cong cắt thành phần `A1..D1` lặp lại nhất quán quy luật đã quan sát trên `Ext-VN-24`: hợp nhất đa phương thức + quy hoạch động thứ tự thời gian (`C1`) nhảy vọt `R@1 ≥ 0,5` từ `9-10/48` lên `28-31/48` và `Order@1` từ `0/12` lên `12/12`, tinh chỉnh biên (`C2`) đẩy `R@1 ≥ 0,5` lên `33/48`, còn cổng từ chối + xếp hạng (`D1`) kéo báo nhầm từ `8-9/12` xuống `1-2/12`.
+- Trên 30 video độc lập chưa từng dùng khi phát triển hệ thống, cấu hình đóng băng `D1` đạt **VR@5 = 95,8% (Base-224)** và **97,9% (SO400M-384)**, **từ chối 91,7% truy vấn âm (`1/12` FA trên SO400M-384, `0/6` trên sai số/vắng mặt)**, giữ ổn định khi bỏ dấu tiếng Việt (khôi phục đúng 32 câu Việt và giữ nguyên 26 câu Anh) với độ trễ p95 **99-140 ms**.
+- Đường cong cắt thành phần `A1..D1` lặp lại đúng xu hướng đã thấy trên `Ext-VN-24`: hợp nhất đa phương thức + quy hoạch động thứ tự thời gian (`C1`) nâng `R@1 ≥ 0,5` từ `9-10/48` lên `28-31/48` và `Order@1` từ `0/12` lên `12/12`, tinh chỉnh biên (`C2`) đưa `R@1 ≥ 0,5` lên `33/48`, còn cổng từ chối + xếp hạng (`D1`) hạ báo nhầm từ `8-9/12` xuống `1-2/12`.

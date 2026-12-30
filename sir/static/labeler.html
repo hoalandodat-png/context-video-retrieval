@@ -245,7 +245,7 @@ function selectSlot(idx) {
   if (state.mode === 'relabel_48h') {
     hintBox.innerHTML = `<strong>Chế độ gán lại mù sau 48h:</strong> Nhãn cũ đã được ẩn. Xem độc lập video <strong>${s.suggested_vid}</strong> và đánh dấu lại mốc theo nội dung câu hỏi.`;
   } else if (sc) {
-    hintBox.innerHTML = `<strong>Kịch bản ${sc.vid} (${sc.context_name}):</strong><br>• Hành động: <em>${sc.ordered_actions}</em><br>• Thẻ chữ: <code>${sc.ocr_card}</code> &nbsp;|&nbsp; Thoại: <em>“${sc.speech_line}”</em>`;
+    hintBox.innerHTML = `<strong>Kịch bản ${sc.vid} (${sc.context_name}):</strong><br>• Hành động: <em>${sc.ordered_actions}</em><br>• Thẻ chữ: <code>${sc.ocr_card}</code> &nbsp;|&nbsp; Thoại: <em>"${sc.speech_line}"</em>`;
   } else {
     hintBox.innerHTML = `<strong>Câu âm (${s.qid}):</strong> ${s.guide}. Rà toàn bộ các video cùng tập để chắc chắn không có cảnh khớp ngẫu nhiên.`;
   }
