@@ -182,7 +182,7 @@ def test_self_recorded_pipeline_status_and_labeler_progress(tmp_path: Path) -> N
     assert st["labels"]["test_expected"] == 72
     assert st["labels"]["relabel_48h_expected"] == 20
 
-    app = create_labeler_app(project_root=root, labels_dir=tmp_path / "labels")
+    app = create_labeler_app(project_root=root, data_root=tmp_path / "data", labels_dir=tmp_path / "labels")
     client = TestClient(app)
     r = client.get("/api/labeler/state?mode=dev")
     assert r.status_code == 200
@@ -191,3 +191,10 @@ def test_self_recorded_pipeline_status_and_labeler_progress(tmp_path: Path) -> N
     assert body["recording_progress"]["dev_expected"] == 10
     assert body["recording_progress"]["test_expected"] == 20
     assert body["total_slots"] == 48
+
+    # Kiểm tra API tải video vào data/raw/{vid} (không cần python-multipart)
+    r_up = client.post("/api/labeler/upload/V01?filename=clip.mp4", content=b"fake-mp4-bytes")
+    assert r_up.status_code == 200
+    assert r_up.json()["vid"] == "V01"
+    assert (tmp_path / "data" / "raw" / "V01.mp4").is_file()
+    assert client.post("/api/labeler/upload/BAD99?filename=clip.mp4", content=b"x").status_code == 422

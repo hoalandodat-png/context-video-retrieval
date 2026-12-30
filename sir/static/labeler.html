@@ -72,13 +72,18 @@
   </aside>
 
   <section class="panel">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
       <div>
         <strong id="vidHeader">Video đang mở: -</strong>
         <span id="clockMs" style="margin-left:12px;font-family:monospace;color:var(--teal);font-weight:700">0 ms</span>
       </div>
-      <select id="videoSelect" style="width:170px"></select>
+      <div style="display:flex;gap:6px;align-items:center">
+        <select id="videoSelect" style="width:175px"></select>
+        <input id="rawUploadInput" type="file" accept=".mp4,.mov,.mkv,.webm,video/*" style="display:none" />
+        <button type="button" class="sec" id="uploadRawBtn" onclick="document.getElementById('rawUploadInput').click()">Tải tệp video vào data/raw</button>
+      </div>
     </div>
+    <div id="uploadStatus" style="font-size:0.81rem;margin-bottom:6px;font-weight:600"></div>
     <video id="player" controls preload="metadata"></video>
 
     <div class="kbd-bar">
@@ -192,6 +197,40 @@ function openVideo(vid) {
 }
 
 document.getElementById('videoSelect').onchange = (e) => openVideo(e.target.value);
+
+document.getElementById('rawUploadInput').onchange = async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const vid = document.getElementById('videoSelect').value || (state.slots[activeIdx] && state.slots[activeIdx].suggested_vid);
+  const upMsg = document.getElementById('uploadStatus');
+  if (!vid || vid === 'Toàn kho') {
+    upMsg.style.color = '#b45309';
+    upMsg.textContent = 'Hãy chọn mã video V01-V30 trước khi tải tệp lên.';
+    return;
+  }
+  upMsg.style.color = '#1f2937';
+  upMsg.textContent = `Đang nạp ${file.name} vào data/raw/${vid}...`;
+  const res = await fetch(
+    `/api/labeler/upload/${encodeURIComponent(vid)}?filename=${encodeURIComponent(file.name)}`,
+    { method: 'POST', body: file }
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    upMsg.style.color = '#b91c1c';
+    upMsg.textContent = data.detail || 'Tải tệp thất bại.';
+    return;
+  }
+  const durTxt = data.duration_s != null ? ` (${data.duration_s}s)` : '';
+  upMsg.style.color = data.warning ? '#b45309' : '#15803d';
+  upMsg.textContent = data.warning
+    ? `Đã lưu ${data.path}${durTxt} · Lưu ý: ${data.warning}`
+    : `Đã lưu ${data.path}${durTxt} · Đạt chuẩn 180-300s và có âm thanh.`;
+  const keepIdx = activeIdx;
+  await loadMode(state.mode);
+  if (keepIdx < state.slots.length) selectSlot(keepIdx);
+  openVideo(vid);
+};
 
 function selectSlot(idx) {
   activeIdx = idx;

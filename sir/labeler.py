@@ -16,12 +16,13 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 import uvicorn
 
 from sir import __version__
 from sir.contracts import QueryKind, QueryLabel
+from sir.ingest import probe_media_info
 from sir.drive_media import (
     DriveMediaError,
     DriveMediaManifest,
@@ -354,6 +355,64 @@ def create_labeler_app(
         saved_map[validated.qid] = validated.model_dump(mode="json")
         _write_jsonl_atomic(target_file, saved_map, ordered_by_mode.get(mode, []))
         return {"status": "saved", "qid": validated.qid, "completed_slots": len(saved_map)}
+
+    @app.post("/api/labeler/upload/{vid}")
+    async def upload_raw_video(vid: str, request: Request, filename: str = "video.mp4") -> dict[str, object]:
+        vid_clean = vid.strip().upper()
+        if vid_clean not in scenes:
+            raise HTTPException(status_code=422, detail=f"Mã video '{vid}' không thuộc danh sách V01-V30")
+        ext = Path(filename or "video.mp4").suffix.lower()
+        if ext not in (".mp4", ".mov", ".mkv", ".webm"):
+            raise HTTPException(status_code=422, detail=f"Định dạng '{ext}' chưa hỗ trợ (dùng .mp4, .mov, .mkv, .webm)")
+
+        raw_dir = d_root / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        for old_ext in (".mp4", ".mov", ".mkv", ".webm"):
+            old_p = raw_dir / f"{vid_clean}{old_ext}"
+            if old_p.is_file() and old_ext != ext:
+                old_p.unlink()
+
+        dst = raw_dir / f"{vid_clean}{ext}"
+        tmp = raw_dir / f".{vid_clean}{ext}.tmp"
+        total_bytes = 0
+        try:
+            with tmp.open("wb") as out_f:
+                async for chunk in request.stream():
+                    if chunk:
+                        out_f.write(chunk)
+                        total_bytes += len(chunk)
+            if total_bytes == 0:
+                raise HTTPException(status_code=422, detail="Tệp video tải lên bị rỗng")
+            os.replace(tmp, dst)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
+        duration_s: float | None = None
+        duration_ok: bool | None = None
+        has_audio: bool | None = None
+        warning = ""
+        try:
+            info = probe_media_info(dst)
+            duration_s = round(info.duration_ms / 1000.0, 1)
+            duration_ok = 180_000 <= info.duration_ms <= 300_000
+            has_audio = bool(info.has_audio)
+            if not duration_ok:
+                warning = f"Thời lượng {duration_s}s nằm ngoài chuẩn 180-300s (3-5 phút)."
+            elif not has_audio:
+                warning = "Video không có luồng âm thanh."
+        except Exception as exc:
+            warning = f"Chưa đọc được thông số ffprobe ({exc})."
+
+        return {
+            "status": "uploaded",
+            "vid": vid_clean,
+            "path": str(dst.relative_to(root)) if dst.is_relative_to(root) else str(dst),
+            "duration_s": duration_s,
+            "duration_ok": duration_ok,
+            "has_audio": has_audio,
+            "warning": warning,
+        }
 
     @app.get("/media/{vid}")
     def serve_video(vid: str) -> FileResponse:
